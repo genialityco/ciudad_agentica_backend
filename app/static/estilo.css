@@ -1,0 +1,130 @@
+:root {
+  --fondo: #031521;
+  --fondo2: #062a3a;
+  --turquesa: #26f2e6;
+  --naranja: #ff9a3d;
+  --texto: #e6fbff;
+  --suave: #8fc7d1;
+  --error: #ff7a7a;
+  --radio: 18px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: radial-gradient(ellipse at 50% -10%, #0b4a5e 0%, var(--fondo2) 35%, var(--fondo) 75%) fixed;
+  color: var(--texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+main { max-width: 520px; margin: 0 auto; padding: 24px 20px 48px; }
+main.ancho { max-width: 1100px; }
+
+h1 { font-size: 1.7rem; line-height: 1.15; margin: 8px 0 6px; }
+h2 { font-size: 1.15rem; margin: 28px 0 10px; color: var(--turquesa); }
+p.sub { color: var(--suave); margin: 0 0 22px; }
+
+label { display: block; font-weight: 600; margin: 18px 0 6px; }
+label small { font-weight: 400; color: var(--suave); }
+
+input[type=text], input[type=email], textarea {
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid #1d5a6b;
+  background: rgba(3, 30, 44, 0.85);
+  color: var(--texto);
+  font: inherit;
+}
+textarea { min-height: 96px; resize: vertical; }
+input:focus, textarea:focus { outline: 2px solid var(--turquesa); border-color: transparent; }
+
+.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 0.92rem; color: var(--suave); }
+.check input { margin-top: 4px; width: 20px; height: 20px; flex: none; accent-color: var(--turquesa); }
+
+.orillas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.orillas input { position: absolute; opacity: 0; }
+.orillas label {
+  margin: 0; padding: 14px; text-align: center; border-radius: 12px; cursor: pointer;
+  border: 1px solid #1d5a6b; background: rgba(3, 30, 44, 0.6); font-weight: 600;
+}
+.orillas input:checked + label { border-color: var(--turquesa); box-shadow: 0 0 0 2px var(--turquesa) inset; }
+
+button {
+  width: 100%;
+  margin-top: 26px;
+  padding: 16px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffb35c, var(--naranja));
+  color: #2a1200;
+  font: inherit;
+  font-weight: 800;
+  font-size: 1.1rem;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(255, 154, 61, 0.45);
+}
+button:disabled { opacity: 0.6; cursor: wait; }
+button.secundario { background: transparent; color: var(--turquesa); border: 1px solid var(--turquesa); box-shadow: none; }
+
+.error { color: var(--error); margin-top: 12px; min-height: 1.2em; }
+
+.tarjeta {
+  background: rgba(4, 36, 52, 0.75);
+  border: 1px solid #144b5c;
+  border-radius: var(--radio);
+  padding: 18px;
+  margin-top: 16px;
+}
+
+.chip {
+  display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 700;
+  background: rgba(38, 242, 230, 0.15); color: var(--turquesa); margin-right: 6px;
+}
+.chip.naranja { background: rgba(255, 154, 61, 0.15); color: var(--naranja); }
+
+.ayuda-comandos { margin-top: 14px; font-size: 0.9rem; color: var(--suave); }
+.ayuda-comandos summary { cursor: pointer; color: var(--turquesa); font-weight: 700; }
+.ayuda-comandos b { color: inherit; }
+.ejemplo {
+  width: auto; display: inline-block; margin: 0 6px 6px 0; padding: 5px 10px; font-size: 0.8rem;
+  font-family: ui-monospace, Consolas, monospace; border-radius: 8px;
+  background: rgba(38, 242, 230, 0.12); color: var(--turquesa); border: 1px solid rgba(38, 242, 230, 0.35);
+}
+
+/* ───── La criatura ───── */
+.criatura { display: block; margin: 8px auto 0; width: 190px; height: 190px; overflow: visible; }
+.criatura .cuerpo { fill: var(--color, var(--turquesa)); fill-opacity: 0.45; stroke: var(--color, var(--turquesa)); stroke-opacity: 0.9; stroke-width: 2; }
+.criatura .brazo { stroke: var(--color, var(--turquesa)); stroke-width: 7; stroke-linecap: round; fill: none; opacity: 0.85; }
+.criatura .mano { fill: var(--color, var(--turquesa)); opacity: 0.95; }
+.criatura .nucleo { fill: var(--naranja); filter: drop-shadow(0 0 10px var(--naranja)); animation: latido 1.8s ease-in-out infinite; transform-origin: 100px 108px; }
+.criatura .ojo { fill: #fff; }
+.criatura .pupila { fill: #05121a; }
+.criatura .flota { animation: flotar 3s ease-in-out infinite; }
+.criatura .saluda { animation: saludar 0.7s ease-in-out infinite alternate; transform-origin: 148px 104px; }
+.criatura.nace .flota { animation: nacer 1.2s cubic-bezier(.34,1.56,.64,1) both, flotar 3s 1.2s ease-in-out infinite; transform-origin: 100px 110px; }
+.criatura .halo { fill: var(--color, var(--turquesa)); opacity: 0.12; filter: blur(14px); }
+
+@keyframes latido { 50% { transform: scale(1.15); } }
+@keyframes flotar { 50% { transform: translateY(-8px); } }
+@keyframes saludar { from { transform: rotate(-12deg); } to { transform: rotate(22deg); } }
+@keyframes nacer { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+.burbuja {
+  position: relative; background: #e9fdff; color: #062a3a; border-radius: 16px; padding: 12px 16px;
+  font-weight: 600; margin: 4px auto 0; max-width: 340px; text-align: center;
+}
+.burbuja::before {
+  content: ""; position: absolute; top: -9px; left: 50%; margin-left: -9px;
+  border: 9px solid transparent; border-top: 0; border-bottom-color: #e9fdff;
+}
+
+.centro { text-align: center; }
+.pie { margin-top: 36px; font-size: 0.8rem; color: var(--suave); text-align: center; }
+
+.barra { height: 14px; border-radius: 999px; background: #0b3444; overflow: hidden; }
+.barra > div { height: 100%; background: linear-gradient(90deg, var(--turquesa), var(--naranja)); width: 0; transition: width 0.8s; }

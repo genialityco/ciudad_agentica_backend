@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Códigos QR · Ciudad Agéntica</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+  <style>
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+    .qr { background: #fff; color: #04202c; border-radius: 16px; padding: 16px; text-align: center; }
+    .qr img { width: 100%; max-width: 260px; }
+    .qr code { font-size: 0.75rem; word-break: break-all; }
+    @media print { body { background: #fff; } .no-print { display: none; } }
+  </style>
+</head>
+<body>
+<main class="ancho">
+  <h1>Códigos QR para imprimir</h1>
+  <p class="sub no-print">Los QR apuntan a <strong id="base"></strong>. Para el evento, define PUBLIC_BASE_URL en el .env con el dominio público (HTTPS) antes de imprimir.</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script src="/static/criatura.js"></script>
+<script>
+  const qrs = [
+    ["Siembra tu agente · Orilla del Hotel", "/sembrar?orilla=hotel"],
+    ["Siembra tu agente · Orilla del Centro", "/sembrar?orilla=centro"],
+    ["Bitácora de la ciudad", "/bitacora"],
+    ["PC Estación 1 (Entrada)", "/estacion?n=1"],
+    ["PC Estación 2 (Mitad)", "/estacion?n=2"],
+    ["PC Estación 3 (Salida)", "/estacion?n=3"],
+  ];
+  api("/api/config").then((c) => {
+    document.getElementById("base").textContent = c.base_url;
+    const grid = document.getElementById("grid");
+    for (const [titulo, ruta] of qrs) {
+      const div = document.createElement("div");
+      div.className = "qr";
+      const h = document.createElement("h3"); h.textContent = titulo;
+      const img = document.createElement("img"); img.src = "/api/qr.svg?path=" + encodeURIComponent(ruta); img.alt = titulo;
+      const code = document.createElement("code"); code.textContent = c.base_url + ruta;
+      div.append(h, img, code);
+      grid.appendChild(div);
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Versiones fijas (las probadas en desarrollo con Python 3.14) para que el despliegue sea reproducible.
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+python-dotenv==1.2.4
+langchain-core==1.9.2
+langchain-google-genai==4.5.4
+segno==1.6.6
+firebase-admin==7.8.0
+google-cloud-firestore==2.34.2

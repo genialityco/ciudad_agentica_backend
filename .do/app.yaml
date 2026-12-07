@@ -1,0 +1,45 @@
+# Especificación para DigitalOcean App Platform.
+# Uso: en el panel, "Create App" → GitHub → este repositorio (detecta el Dockerfile) y luego
+# copia estos valores; o con la CLI:  doctl apps create --spec .do/app.yaml
+#
+# Los valores marcados CAMBIAR y los secretos se llenan en el panel (Settings → App-Level / Component
+# Environment Variables), nunca en este archivo.
+name: ciudad-agentica
+region: nyc
+services:
+  - name: servidor
+    github:
+      repo: CAMBIAR_USUARIO/ciudad-agentica-servidor
+      branch: main
+      deploy_on_push: true          # apágalo durante el evento para que un push no reinicie el servidor
+    dockerfile_path: Dockerfile
+    http_port: 8080
+    # UNA sola instancia, sin autoescalado: la cola de eventos para Unity y el consejo viven en memoria.
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-1gb
+    health_check:
+      http_path: /healthz
+    envs:
+      - key: PUBLIC_BASE_URL
+        value: https://CAMBIAR.tudominio.com
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: COUNCIL_INTERVAL
+        value: "45"
+      - key: EVENT_START
+        value: "2027-08-25T08:00:00"
+      - key: EVENT_END
+        value: "2027-08-27T18:00:00"
+      - key: DB_BACKEND
+        value: firestore
+      - key: FIRESTORE_ROOT
+        value: ciudad_agentica/andicom2027
+      # Secretos: créalos en el panel con tipo "Encrypt".
+      - key: GOOGLE_API_KEY
+        type: SECRET
+      - key: FIREBASE_CREDENTIALS_JSON
+        type: SECRET
+      - key: UNITY_TOKEN
+        type: SECRET
+      - key: ADMIN_TOKEN
+        type: SECRET

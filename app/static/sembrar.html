@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#031521">
+  <title>Siembra tu agente · Ciudad Agéntica</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body>
+<main>
+  <div id="criatura"></div>
+  <h1 class="centro">Siembra tu agente</h1>
+  <p class="sub centro">Bajo el mar del túnel, agentes de IA construyen Ciudad Coral. El tuyo nace en la pared en unos segundos.</p>
+
+  <form id="form" novalidate>
+    <label for="nombre_persona">Tu nombre</label>
+    <input id="nombre_persona" name="nombre_persona" type="text" maxlength="60" autocomplete="given-name" required>
+
+    <label for="aporte">¿Qué le aporta tu agente a la ciudad?
+      <small>Por ejemplo: «que conecte las dos orillas», «torres altas con luz naranja», «que ayude a los demás»</small>
+    </label>
+    <textarea id="aporte" name="aporte" maxlength="400" required></textarea>
+
+    <label for="nombre_agente">Nombre para tu agente <small>(opcional)</small></label>
+    <input id="nombre_agente" name="nombre_agente" type="text" maxlength="30">
+
+    <label>Orilla</label>
+    <div class="orillas">
+      <input type="radio" name="orilla" id="o-hotel" value="hotel"><label for="o-hotel">Hotel</label>
+      <input type="radio" name="orilla" id="o-centro" value="centro"><label for="o-centro">Centro</label>
+    </div>
+
+    <label for="escarapela">Código de tu escarapela <small>(opcional: así tu energía le llega a tu agente)</small></label>
+    <input id="escarapela" name="escarapela" type="text" maxlength="64" autocapitalize="characters">
+
+    <label for="contacto">Correo o celular <small>(opcional)</small></label>
+    <input id="contacto" name="contacto" type="text" maxlength="120" autocomplete="email">
+
+    <label class="check" for="acepta_datos">
+      <input id="acepta_datos" name="acepta_datos" type="checkbox">
+      <span>Autorizo el tratamiento de mis datos de contacto para recibir información de la marca patrocinadora, según su política de tratamiento de datos.</span>
+    </label>
+
+    <button id="enviar" type="submit">Sembrar mi agente ✦</button>
+    <div class="error" id="error" role="alert"></div>
+  </form>
+  <p class="pie">Lo que escribas lo lee una IA y lo verá la gente en la pared: sé amable.</p>
+</main>
+
+<script src="/static/criatura.js"></script>
+<script>
+  dibujarCriatura(document.getElementById("criatura"), "#26F2E6");
+
+  // La orilla viene en el QR: /sembrar?orilla=hotel
+  const params = new URLSearchParams(location.search);
+  const orillaQR = params.get("orilla");
+  if (orillaQR === "hotel" || orillaQR === "centro") document.getElementById("o-" + orillaQR).checked = true;
+  const badgeQR = params.get("escarapela");
+  if (badgeQR) document.getElementById("escarapela").value = badgeQR;
+
+  const form = document.getElementById("form");
+  const errorEl = document.getElementById("error");
+  const boton = document.getElementById("enviar");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errorEl.textContent = "";
+    const f = new FormData(form);
+    const datos = {
+      nombre_persona: (f.get("nombre_persona") || "").trim(),
+      aporte: (f.get("aporte") || "").trim(),
+      nombre_agente: (f.get("nombre_agente") || "").trim(),
+      orilla: f.get("orilla") || "auto",
+      escarapela: (f.get("escarapela") || "").trim(),
+      contacto: (f.get("contacto") || "").trim(),
+      acepta_datos: document.getElementById("acepta_datos").checked,
+    };
+    if (!datos.nombre_persona) { errorEl.textContent = "Escribe tu nombre."; return; }
+    if (datos.aporte.length < 3) { errorEl.textContent = "Cuéntale a tu agente qué aportar."; return; }
+    if (datos.contacto && !datos.acepta_datos) { errorEl.textContent = "Para guardar tu contacto marca la autorización (o deja el campo vacío)."; return; }
+
+    boton.disabled = true;
+    boton.textContent = "Tu agente está naciendo…";
+    try {
+      const agente = await api("/api/agents", { method: "POST", body: JSON.stringify(datos) });
+      localStorage.setItem("mi_agente", agente.id);
+      location.href = "/agente/" + agente.id + "?nuevo=1";
+    } catch (err) {
+      errorEl.textContent = err.message;
+      boton.disabled = false;
+      boton.textContent = "Sembrar mi agente ✦";
+    }
+  });
+</script>
+</body>
+</html>

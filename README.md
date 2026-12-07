@@ -1,0 +1,98 @@
+# Servidor de Ciudad Agéntica
+
+FastAPI + LangChain + Gemini. Recibe a la gente (QR, escarapelas), decide con IA y le manda órdenes a Unity.
+
+```
+Celular (QR) ──► /sembrar ──► POST /api/agents ──► Gemini crea el perfil ──┐
+PC estación  ──► /estacion?n=1 ──► POST /api/energy ───────────────────────┤
+Celular      ──► /agente/{id} ──► POST /api/agents/{id}/tarea ──► Gemini ──┤──► eventos ──► Unity (GET /api/unity/events)
+Consejo (cada 45 s) ──► Gemini decide puente vs torres y disputas ─────────┘
+Unity ──► POST /api/unity/state (progreso del puente, bloques por agente) ──► bitácora y página del agente
+```
+
+## Arrancar
+
+1. Doble clic en `iniciar.bat` (la primera vez crea el entorno e instala dependencias).
+2. Pega tu clave de Gemini en `.env` (`GOOGLE_API_KEY=...`, se saca en https://aistudio.google.com/apikey) y reinicia.
+   Sin clave funciona igual con reglas simples: sirve para probar y como respaldo si la IA falla.
+3. Abre Unity, dale Play a la escena `CiudadCoral`. En el HUD debe decir **Servidor: conectado**.
+
+Para probar desde un celular en la misma wifi, pon en `.env` `PUBLIC_BASE_URL=http://<IP de este PC>:8000`
+y abre `/qr` para ver los códigos. Puede que Windows pida permitir Python en el firewall.
+
+## Base de datos: Firebase Firestore
+
+Todo queda bajo `ciudad_agentica/{entorno}` (variable `FIRESTORE_ROOT`), separado de las demás colecciones del proyecto `lenovo-experiences`:
+
+| Ruta | Contenido |
+|---|---|
+| `agents/{id}` | Agentes sembrados (incluye contacto solo si hubo autorización) |
+| `tasks/` | Tareas que asignan los dueños y la respuesta del agente |
+| `logbook/` | Bitácora: consejo, nacimientos, disputas, hitos |
+| `energy/` | Cada escarapela leída (estación, código, agente) |
+| `state/ciudad`, `state/foco` | Estado que reporta Unity y última decisión del consejo |
+
+Los eventos hacia Unity viven en la memoria del servidor (corre **una sola instancia**). Si el servidor se
+reinicia, Unity lo detecta y se resincroniza. Si el túnel se queda sin internet: `DB_BACKEND=sqlite`.
+
+La clave de la cuenta de servicio (`FIREBASE_CREDENTIALS`) da acceso total al proyecto de Firebase:
+guárdala en `credenciales/` (ignorada por git) y nunca la subas ni la compartas.
+
+## Páginas
+
+| Página | Para qué |
+|---|---|
+| `/sembrar?orilla=hotel` | Lo que abre el QR: el asistente siembra su agente y dice qué aporta |
+| `/agente/{id}` | El agente en el celular: saludo, bloques colocados, asignarle tareas |
+| `/estacion?n=1` | PC de cada estación con lector de escarapelas USB (actúa como teclado) |
+| `/bitacora` | Decisiones del consejo de agentes en vivo |
+| `/qr` | Códigos QR para imprimir |
+| `/docs` | Documentación de la API |
+| `/api/admin/contactos.csv?token=...` | Contactos que autorizaron el uso de sus datos |
+
+## Para el evento
+
+- Publica el servidor con HTTPS (un VPS o Cloud Run) y pon ese dominio en `PUBLIC_BASE_URL` antes de imprimir los QR.
+- En Unity cambia `Base Url` del objeto *Servidor* a esa dirección, y usa `UNITY_TOKEN` en ambos lados.
+- Cambia `ADMIN_TOKEN`, y que el texto de autorización de datos del formulario lo revise el área legal del patrocinador (Ley 1581 de 2012).
+- Ajusta `EVENT_START` / `EVENT_END`: el consejo regula el foco para que el puente se encuentre el último día.
+
+## Figuras y estructuras por encargo
+
+Desde la página del agente (`/agente/{id}`) la persona puede pedir una figura con sus palabras
+("construye una casa en la orilla del Centro, a la izquierda") o con un comando exacto, que no pasa por la IA:
+
+| Comando | Qué hace |
+|---|---|
+| `/construir casa estación 3 izquierda` | Construye una estructura del catálogo en ese lugar |
+| `/construir "HOLA" estación 2 sobre` | Letras o números (máx. 6), entre comillas o como primera palabra |
+| `/construir faro 15%` | Lugar como porcentaje de la pared: 0% = izquierda, 100% = derecha |
+| `/mover estación 1 derecha` | Lleva su figura actual a otro lugar |
+| `/quitar` | Deshace su figura (los bloques vuelven a ser energía) |
+| `/ayuda` | Muestra los comandos |
+
+- **Catálogo:** casa, torre, faro, pirámide, arco (puerta), escalera, muro, castillo, árbol, pez, columna, cubo, corazón, estrella.
+- **Estaciones:** 1 = orilla Hotel, 2 = puente, 3 = orilla Centro.
+- **Lado:** izquierda / centro / derecha.
+- **Altura:** `sobre` (encima del puente, hasta 5 filas), `bajo` (colgando del puente, hasta 7 filas) o `suelo` (en la orilla, delante de las torres).
+
+Sin lugar, las letras cuelgan bajo el puente y las estructuras van al suelo de la orilla del agente.
+En Unity, la tecla **F** hace que un agente al azar construya una figura de prueba.
+
+## Despliegue en DigitalOcean App Platform
+
+El repositorio contiene solo el servidor (el proyecto de Unity va aparte). App Platform construye el `Dockerfile`.
+
+1. **Subir a GitHub** (repositorio **privado**) y, en DigitalOcean: *Create → App → GitHub →* este repositorio, rama `main`.
+   Usa los valores de [`.do/app.yaml`](.do/app.yaml): puerto 8080, health check `/healthz`, **1 instancia, sin autoescalado**.
+2. **Variables de entorno**. En *Settings → Environment Variables*, las marcadas como secreto con *Encrypt*:
+   - `GOOGLE_API_KEY` (secreto).
+   - `FIREBASE_CREDENTIALS_JSON` (secreto): el contenido del `.json` de la cuenta de servicio. Para evitar problemas al pegarlo, en base64:
+     `[Convert]::ToBase64String([IO.File]::ReadAllBytes("ruta\al\archivo.json")) | Set-Clipboard` (PowerShell).
+   - `UNITY_TOKEN` y `ADMIN_TOKEN` (secretos): cadenas largas al azar.
+   - `PUBLIC_BASE_URL=https://ciudad.tudominio.com` y `FIRESTORE_ROOT=ciudad_agentica/andicom2027`.
+3. **Dominio**: *Settings → Domains → Add domain* `ciudad.tudominio.com` y crea en tu DNS el CNAME que indique DigitalOcean. El HTTPS es automático.
+4. **Unity**: en el objeto *Servidor* de la escena, `Base Url = https://ciudad.tudominio.com` y el mismo `Unity Token`.
+5. **Probar**: `https://ciudad.tudominio.com/api/config` debe responder `"db":"firestore"` e `"ia":true`. Luego imprime los QR desde `/qr`.
+
+Cada `git push` a `main` vuelve a desplegar. **Durante el evento apaga *Autodeploy***: un despliegue reinicia el servidor (Unity se resincroniza solo, pero se pierden los eventos en camino).

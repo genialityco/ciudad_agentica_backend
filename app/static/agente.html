@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#031521">
+  <title>Tu agente · Ciudad Agéntica</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body>
+<main>
+  <div id="criatura"></div>
+  <div class="burbuja" id="saludo">…</div>
+  <h1 class="centro" id="nombre">&nbsp;</h1>
+  <p class="sub centro" id="detalle"></p>
+
+  <div class="tarjeta centro">
+    <div style="font-size:2.4rem;font-weight:800;color:var(--naranja)" id="bloques">0</div>
+    <div class="sub" style="margin:0">bloques de luz colocados</div>
+  </div>
+
+  <div class="tarjeta" id="nuevo" hidden>
+    <strong>¡Mira la pared!</strong> Tu agente está naciendo de una semilla de luz en la orilla <span id="orilla2"></span>.
+    Cada vez que muestres tu escarapela en una estación, le llevas energía para construir.
+  </div>
+
+  <h2>Asígnale una tarea</h2>
+  <form id="form">
+    <textarea id="tarea" maxlength="300" placeholder="Ej: construye una casa en la orilla del Centro, a la izquierda"></textarea>
+    <button type="submit" id="enviar">Enviar tarea</button>
+    <div class="error" id="error" role="alert"></div>
+  </form>
+
+  <details class="ayuda-comandos">
+    <summary>Construir figuras y elegir dónde</summary>
+    <p>Pídelo con tus palabras o con un comando (toca un ejemplo para usarlo):</p>
+    <p>
+      <button type="button" class="ejemplo">/construir casa estación 3 izquierda</button>
+      <button type="button" class="ejemplo">/construir S estación 2 bajo</button>
+      <button type="button" class="ejemplo">/construir "HOLA" estación 2 sobre</button>
+      <button type="button" class="ejemplo">/construir faro 15%</button>
+      <button type="button" class="ejemplo">/mover estación 1 derecha</button>
+      <button type="button" class="ejemplo">/quitar</button>
+    </p>
+    <p><b>Qué:</b> una letra o palabra (máx. 6) o casa, torre, faro, pirámide, arco, escalera, muro, castillo,
+      árbol, pez, columna, cubo, corazón, estrella.</p>
+    <p><b>Dónde:</b> estación 1 (orilla Hotel), 2 (puente) o 3 (orilla Centro) · izquierda, centro o derecha ·
+      sobre o bajo el puente, o en el suelo · o un porcentaje de la pared, de 0% (izquierda) a 100% (derecha).</p>
+  </details>
+
+  <div class="tarjeta" id="respuesta" hidden></div>
+
+  <p class="pie">Guarda este enlace para volver a ver a tu agente.<br><a href="/bitacora" style="color:var(--turquesa)">Ver la bitácora de la ciudad</a></p>
+</main>
+
+<script src="/static/criatura.js"></script>
+<script>
+  const id = location.pathname.split("/").filter(Boolean).pop();
+  const esNuevo = new URLSearchParams(location.search).has("nuevo");
+  let dibujado = false;
+
+  async function cargar() {
+    try {
+      const a = await api("/api/agents/" + encodeURIComponent(id));
+      if (!dibujado) { dibujarCriatura(document.getElementById("criatura"), a.color, { nace: esNuevo }); dibujado = true; }
+      document.getElementById("nombre").textContent = a.nombre_agente;
+      document.getElementById("saludo").textContent = a.saludo;
+      document.getElementById("detalle").innerHTML = "";
+      const chips = [[ROLES[a.rol] || a.rol, ""], [ORILLAS[a.orilla] || a.orilla, "naranja"]];
+      for (const [texto, clase] of chips) {
+        const s = document.createElement("span");
+        s.className = "chip " + clase; s.textContent = texto;
+        document.getElementById("detalle").appendChild(s);
+      }
+      const p = document.createElement("div");
+      p.style.marginTop = "8px"; p.textContent = a.personalidad;
+      document.getElementById("detalle").appendChild(p);
+      document.getElementById("bloques").textContent = a.bloques;
+      document.getElementById("orilla2").textContent = a.orilla === "hotel" ? "del Hotel" : "del Centro";
+      document.getElementById("nuevo").hidden = !esNuevo;
+      document.title = a.nombre_agente + " · Ciudad Agéntica";
+    } catch (err) {
+      document.getElementById("nombre").textContent = "No encontramos este agente";
+    }
+  }
+  cargar();
+  setInterval(cargar, 6000);
+
+  document.getElementById("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const texto = document.getElementById("tarea").value.trim();
+    const errorEl = document.getElementById("error");
+    const boton = document.getElementById("enviar");
+    errorEl.textContent = "";
+    if (texto.length < 3) { errorEl.textContent = "Escribe la tarea."; return; }
+    boton.disabled = true; boton.textContent = "Tu agente lo está pensando…";
+    try {
+      const r = await api("/api/agents/" + encodeURIComponent(id) + "/tarea", { method: "POST", body: JSON.stringify({ texto }) });
+      const caja = document.getElementById("respuesta");
+      caja.hidden = false;
+      const que = !r.figura ? "" : r.figura.startsWith("#") ? r.figura.slice(1).toLowerCase() : "«" + r.figura + "»";
+      caja.textContent = "«" + r.respuesta + "» — ahora: " + (ROLES[r.rol] || r.rol) +
+        (que ? " · construye " + que + (r.lugar ? " (" + r.lugar + ")" : "") : "");
+      document.getElementById("tarea").value = "";
+      cargar();
+    } catch (err) {
+      errorEl.textContent = err.message;
+    } finally {
+      boton.disabled = false; boton.textContent = "Enviar tarea";
+    }
+  });
+
+  document.querySelectorAll(".ejemplo").forEach((b) => b.addEventListener("click", () => {
+    const campo = document.getElementById("tarea");
+    campo.value = b.textContent;
+    campo.focus();
+  }));
+</script>
+</body>
+</html>

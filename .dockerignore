@@ -1,0 +1,12 @@
+.venv/
+.env
+.env.*
+!.env.example
+datos/
+credenciales/
+*adminsdk*.json
+__pycache__/
+*.pyc
+.git/
+.do/
+iniciar.bat

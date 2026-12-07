@@ -1,0 +1,15 @@
+# Entorno local
+.venv/
+__pycache__/
+*.pyc
+datos/
+
+# Secretos: nunca a git
+.env
+.env.*
+!.env.example
+credenciales/
+*adminsdk*.json
+*service-account*.json
+*.pem
+*.key

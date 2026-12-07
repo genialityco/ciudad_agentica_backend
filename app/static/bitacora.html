@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bitácora · Ciudad Agéntica</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+  <style>
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .cifra { font-size: 2rem; font-weight: 800; color: var(--naranja); }
+    ol { list-style: none; padding: 0; margin: 0; }
+    li { padding: 12px 0; border-bottom: 1px solid #12404f; }
+    li time { color: var(--suave); font-size: 0.85rem; margin-right: 8px; }
+    .k-consejo { color: var(--turquesa); }
+    .k-disputa { color: #ffcf7a; }
+    .k-hito { color: var(--naranja); font-weight: 800; }
+  </style>
+</head>
+<body>
+<main class="ancho">
+  <h1>Bitácora de Ciudad Coral</h1>
+  <p class="sub">Lo que los agentes deciden en grupo, en vivo. <span id="modo"></span></p>
+
+  <div class="grid">
+    <div class="tarjeta">
+      <div class="sub" style="margin:0">Puente</div>
+      <div class="cifra" id="puente">0%</div>
+      <div class="barra"><div id="barraPuente"></div></div>
+    </div>
+    <div class="tarjeta">
+      <div class="sub" style="margin:0">Tiempo del evento</div>
+      <div class="cifra" id="tiempo">0%</div>
+      <div class="barra"><div id="barraTiempo"></div></div>
+    </div>
+    <div class="tarjeta">
+      <div class="sub" style="margin:0">Bloques Hotel · Centro</div>
+      <div class="cifra" id="bloques">0 · 0</div>
+    </div>
+    <div class="tarjeta">
+      <div class="sub" style="margin:0">Agentes trabajando</div>
+      <div class="cifra" id="agentes">0</div>
+    </div>
+  </div>
+
+  <h2>Decisiones</h2>
+  <ol id="lista"></ol>
+</main>
+
+<script src="/static/criatura.js"></script>
+<script>
+  const pct = (x) => Math.round((x || 0) * 100) + "%";
+  async function cargar() {
+    try {
+      const d = await api("/api/bitacora?limit=40");
+      const e = d.estado || {};
+      document.getElementById("puente").textContent = pct(e.bridge_progress);
+      document.getElementById("barraPuente").style.width = pct(e.bridge_progress);
+      document.getElementById("tiempo").textContent = d.tiempo_evento == null ? "Demo" : pct(d.tiempo_evento);
+      document.getElementById("barraTiempo").style.width = pct(d.tiempo_evento);
+      document.getElementById("bloques").textContent = (e.hotel_blocks || 0) + " · " + (e.centro_blocks || 0);
+      document.getElementById("agentes").textContent = e.agents_total || 0;
+      document.getElementById("modo").textContent = d.ia ? "Decisiones tomadas con Gemini." : "Modo sin IA (reglas).";
+      const lista = document.getElementById("lista");
+      lista.innerHTML = "";
+      for (const it of d.entradas) {
+        const li = document.createElement("li");
+        li.className = "k-" + it.kind;
+        const t = document.createElement("time");
+        t.textContent = it.created_at.replace("T", " ").slice(5, 16);
+        li.appendChild(t);
+        li.appendChild(document.createTextNode(it.text));
+        lista.appendChild(li);
+      }
+    } catch (_) {}
+  }
+  cargar();
+  setInterval(cargar, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estación · Ciudad Agéntica</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+  <style>
+    main { max-width: 640px; }
+    #codigo { font-size: 1.6rem; text-align: center; letter-spacing: 0.08em; }
+    #aviso { font-size: 1.6rem; font-weight: 800; min-height: 2.4em; text-align: center; margin-top: 20px; }
+    .destello { animation: destello 0.9s ease-out; }
+    @keyframes destello { from { color: #fff; text-shadow: 0 0 30px var(--naranja); transform: scale(1.12); } }
+  </style>
+</head>
+<body>
+<main>
+  <h1 class="centro" id="titulo">Estación</h1>
+  <p class="sub centro">Este computador va junto al lector de escarapelas. El lector escribe el código y presiona Enter: llega una cápsula de energía a la pared.</p>
+
+  <form id="form" autocomplete="off">
+    <input id="codigo" type="text" placeholder="Escanea la escarapela" autofocus>
+    <button type="submit">Entregar energía</button>
+    <button type="button" class="secundario" id="anonimo">Persona sin escarapela (paso por el túnel)</button>
+  </form>
+  <div id="aviso"></div>
+  <p class="pie" id="contador"></p>
+</main>
+
+<script src="/static/criatura.js"></script>
+<script>
+  const n = Math.min(3, Math.max(1, parseInt(new URLSearchParams(location.search).get("n") || "1", 10)));
+  const nombres = { 1: "Estación 1 · Entrada", 2: "Estación 2 · Mitad", 3: "Estación 3 · Salida" };
+  document.getElementById("titulo").textContent = nombres[n];
+  let total = 0;
+  const input = document.getElementById("codigo");
+  const aviso = document.getElementById("aviso");
+
+  async function entregar(codigo) {
+    try {
+      const r = await api("/api/energy", { method: "POST", body: JSON.stringify({ estacion: n, escarapela: codigo }) });
+      aviso.textContent = r.mensaje;
+      aviso.style.color = r.ok ? "var(--naranja)" : "var(--suave)";
+      if (r.ok) { total++; document.getElementById("contador").textContent = total + " cápsulas entregadas en esta sesión"; }
+    } catch (err) {
+      aviso.textContent = err.message; aviso.style.color = "var(--error)";
+    }
+    aviso.classList.remove("destello"); void aviso.offsetWidth; aviso.classList.add("destello");
+  }
+
+  document.getElementById("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const codigo = input.value.trim();
+    input.value = "";
+    if (codigo) entregar(codigo);
+    input.focus();
+  });
+  document.getElementById("anonimo").addEventListener("click", () => { entregar(""); input.focus(); });
+  // El lector necesita el foco siempre en el campo.
+  setInterval(() => { if (document.activeElement !== input) input.focus(); }, 2000);
+</script>
+</body>
+</html>
