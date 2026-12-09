@@ -68,8 +68,9 @@ class PerfilAgente(BaseModel):
 class InterpretacionTarea(BaseModel):
     """Cómo entiende el agente una tarea que le asigna su dueño."""
     rol: Rol = Field(description="El rol que asume el agente con esta tarea")
-    accion: Literal["ninguna", "construir", "mover", "quitar", "unirse", "salir"] = Field(default="ninguna", description=(
+    accion: Literal["ninguna", "construir", "mover", "pintar", "quitar", "unirse", "salir"] = Field(default="ninguna", description=(
         "construir: hacer una figura nueva; mover: llevar su figura actual a otro lugar; "
+        "pintar: solo cambiar el color de la figura que ya tiene; "
         "quitar: deshacer su figura; unirse: ayudar a otro agente con su obra (necesita código o nombre del agente); "
         "salir: dejar de ayudar en la obra de otro; ninguna: la tarea no habla de figuras ni de obras"))
     objetivo_equipo: str = Field(default="", description=(
@@ -86,6 +87,9 @@ class InterpretacionTarea(BaseModel):
     lado: Literal["", "izquierda", "centro", "derecha"] = Field(default="", description="Lado dentro de esa estación, si lo dice")
     altura: Literal["", "sobre", "bajo", "suelo"] = Field(default="", description=(
         "sobre = encima del puente, bajo = colgando bajo el puente, suelo = en el suelo de una orilla. Vacío si no lo dice."))
+    color: str = Field(default="", description=(
+        "Color pedido para la luz de la figura, una palabra en español: rojo, naranja, amarillo, dorado, lima, verde, "
+        "turquesa, celeste, azul, morado, lila, rosado, fucsia o blanco ('normal' si pide quitarle el color). Vacío si no lo dice."))
     respuesta: str = Field(description="Respuesta corta del agente a su dueño, primera persona, máximo 20 palabras")
     apto_para_pantalla: bool
 

@@ -67,7 +67,9 @@ Desde la página del agente (`/agente/{id}`) la persona puede pedir una figura c
 | `/construir casa estación 3 izquierda` | Construye una estructura del catálogo en ese lugar |
 | `/construir "HOLA" estación 2 sobre` | Letras o números (máx. 10), entre comillas o como primera palabra. Las de más de ~4 letras van encima del puente, de orilla a orilla |
 | `/construir faro 15%` | Lugar como porcentaje de la pared: 0% = izquierda, 100% = derecha |
-| `/mover estación 1 derecha` | Lleva su figura actual a otro lugar |
+| `/construir corazón rosado estación 1` | El color va en cualquier parte del lugar |
+| `/mover estación 1 derecha` | Lleva su figura actual a otro lugar (conserva su color) |
+| `/color azul` | Repinta su figura sin deshacerla (`/color normal` la devuelve al color de su orilla) |
 | `/quitar` | Deshace su figura (los bloques vuelven a ser energía) |
 | `/unirme CORAL-42` | Se une a la obra de otro agente (también: «ayuda a Burbuja-81») |
 | `/salir` | Deja de ayudar en la obra de otro agente |
@@ -84,9 +86,11 @@ Desde la página del agente (`/agente/{id}`) la persona puede pedir una figura c
 - **Estaciones:** 1 = orilla Hotel, 2 = puente, 3 = orilla Centro.
 - **Lado:** izquierda / centro / derecha.
 - **Altura:** `sobre` (encima del puente, hasta 5 filas), `bajo` (colgando del puente, hasta 7 filas) o `suelo` (en la orilla, delante de las torres).
+- **Color:** rojo, naranja, amarillo, dorado, lima, verde, turquesa, celeste, azul, morado, lila, rosado, fucsia, blanco (o un hex `#RRGGBB`). Cada bloque cambia la luz de su bolita a ese color al colocarse en la figura. Sin color, cada bloque toma el de su orilla.
 
 Sin lugar, las letras cuelgan bajo el puente y las estructuras van al suelo de la orilla del agente.
-En Unity, la tecla **F** hace que un agente al azar construya una figura de prueba.
+El color viaja a Unity dentro de `place` (`pos|altura|#RRGGBB`), así que se guarda con la figura y la obra sin campos nuevos en la base de datos.
+En Unity, la tecla **F** hace que un agente al azar construya una figura de prueba (a veces con color) y **P** repinta una figura de otro color.
 
 ## Despliegue en DigitalOcean App Platform
 

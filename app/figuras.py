@@ -7,8 +7,10 @@ Formato que recibe Unity:
           "#CASA", "#FARO"…    → estructura del catálogo (ver FigureFont.cs)
           "-"                  → quitar la figura del agente
           ""                   → no cambia nada
-  place   "pos|altura"         pos 0–100 a lo largo de la pared (vacío = el agente elige)
+  place   "pos|altura|color"   pos 0–100 a lo largo de la pared (vacío = el agente elige)
                                altura: sobre | bajo | suelo | "" (automático)
+                               color: "#RRGGBB" de la bolita de sus bloques ("" = el de su orilla).
+                               La misma figura en el mismo lugar con otro color = Unity la repinta sin rehacerla.
 
 La pared: estación 1 = orilla Hotel (izquierda), estación 2 = puente (centro), estación 3 = orilla Centro (derecha).
 """
@@ -84,6 +86,52 @@ def figura_unity(estructura_: str = "", texto: str = "") -> str:
     return normalizar_texto(texto)
 
 
+# ───────────── Color ─────────────
+
+# Colores que se pueden pedir: nombre → (hex de la bolita, sinónimos sin tildes). Todos con un canal al
+# máximo para que brillen; "coral" no está porque es el nombre de la ciudad y de los códigos de obra.
+COLORES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "rojo": ("#FF2E2E", ("rojo", "roja", "rojos", "rojas", "carmesi", "escarlata")),
+    "naranja": ("#FF8A1F", ("naranja", "naranjas", "anaranjado", "anaranjada")),
+    "amarillo": ("#FFE23D", ("amarillo", "amarilla", "amarillos", "amarillas")),
+    "dorado": ("#FFC233", ("dorado", "dorada", "dorados", "doradas", "oro")),
+    "lima": ("#B8FF3D", ("lima", "limon")),
+    "verde": ("#2EFF6A", ("verde", "verdes")),
+    "turquesa": ("#26F2E6", ("turquesa", "aguamarina", "cian", "cyan")),
+    "celeste": ("#5CD0FF", ("celeste", "celestes")),
+    "azul": ("#2E6BFF", ("azul", "azules")),
+    "morado": ("#9B4DFF", ("morado", "morada", "morados", "moradas", "violeta", "purpura", "purpura")),
+    "lila": ("#C79BFF", ("lila", "lavanda")),
+    "rosado": ("#FF6EC7", ("rosado", "rosada", "rosa", "rosados", "rosadas")),
+    "fucsia": ("#FF2EB0", ("fucsia", "magenta")),
+    "blanco": ("#F2FBFF", ("blanco", "blanca", "blancos", "blancas", "plateado", "plateada", "plata")),
+}
+_COLOR_POR_SINONIMO = {s: nombre for nombre, (_, sins) in COLORES.items() for s in sins}
+_HEX_A_NOMBRE = {hx: nombre for nombre, (hx, _) in COLORES.items()}
+SIN_COLOR = "-"   # pidió quitar el color: vuelve al de su orilla
+_RE_SIN_COLOR = re.compile(r"\b(?:sin color|color normal|normal|original|de siempre|por defecto|como antes)\b")
+
+
+def color_por_palabras(texto: str) -> str:
+    """'una casa roja' → '#FF2E2E'; 'color normal' → '-'; '#3a7' o '#33AA77' tal cual; '' si no pide color."""
+    t = sin_tildes(texto).lower()
+    m = re.search(r"#([0-9a-f]{6}|[0-9a-f]{3})\b", t)
+    if m:
+        h = m.group(1)
+        return "#" + (h if len(h) == 6 else "".join(c * 2 for c in h)).upper()
+    for palabra in re.findall(r"[a-z]+", t):
+        if palabra in _COLOR_POR_SINONIMO:
+            return COLORES[_COLOR_POR_SINONIMO[palabra]][0]
+    if _RE_SIN_COLOR.search(t):
+        return SIN_COLOR
+    return ""
+
+
+def nombre_color(hx: str) -> str:
+    """'#FF2E2E' → 'rojo'; un hex propio se dice tal cual."""
+    return _HEX_A_NOMBRE.get((hx or "").upper(), hx)
+
+
 def describir_figura(f: str, articulo: bool = True) -> str:
     """'#CASA' → 'una casa' (o 'casa' sin artículo); 'HOLA' → '«HOLA»'."""
     if f.startswith("#") and f[1:] in ESTRUCTURAS:
@@ -100,10 +148,17 @@ class Lugar:
     lado: str = ""             # izquierda | centro | derecha
     altura: str = ""           # sobre | bajo | suelo
     porcentaje: Optional[float] = None
+    color: str = ""            # "#RRGGBB"; "" = sin pedir; SIN_COLOR = quitar el color pedido antes
 
     @property
     def vacio(self) -> bool:
+        """Sin lugar en la pared (el color no cuenta: no mueve nada)."""
         return not (self.estacion or self.lado or self.altura or self.porcentaje is not None)
+
+    @property
+    def hex(self) -> str:
+        return "" if self.color == SIN_COLOR else self.color
+
 
     def pos(self) -> Optional[float]:
         if self.porcentaje is not None:
@@ -120,11 +175,15 @@ class Lugar:
 
     def place(self) -> str:
         p = self.pos()
-        if p is None and not self.altura:
+        if p is None and not self.altura and not self.hex:
             return ""
-        return f"{'' if p is None else f'{p:g}'}|{self.altura}"
+        s = f"{'' if p is None else f'{p:g}'}|{self.altura}"
+        return f"{s}|{self.hex}" if self.hex else s
 
-    def texto(self) -> str:
+    def texto_color(self) -> str:
+        return f"de color {nombre_color(self.hex)}" if self.hex else ""
+
+    def texto(self, con_color: bool = True) -> str:
         partes = []
         p = self.pos()
         if self.porcentaje is not None:
@@ -135,6 +194,8 @@ class Lugar:
             partes.append(f"estación {est} ({nombre}" + (f", {self.lado}" if self.lado else "") + ")")
         if self.altura:
             partes.append({"sobre": "sobre el puente", "bajo": "bajo el puente", "suelo": "en el suelo"}[self.altura])
+        if con_color and self.hex:
+            partes.append(self.texto_color())
         return ", ".join(partes)
 
 
@@ -168,7 +229,23 @@ def lugar_por_palabras(texto: str) -> Lugar:
         l.altura = "suelo"
     if re.search(r"\bpuente\b", t) and not l.estacion and l.porcentaje is None and l.altura in ("sobre", "bajo"):
         l.estacion = 2
+    l.color = color_por_palabras(texto)
     return l
+
+
+def color_de_place(place: str) -> str:
+    """El color guardado en 'pos|altura|color' ('' si no tiene)."""
+    partes = (place or "").split("|")
+    return partes[2] if len(partes) > 2 else ""
+
+
+def repintar_place(place: str, hx: str) -> str:
+    """Mismo lugar exacto con otro color (Unity lo reconoce y repinta sin rehacer la figura)."""
+    partes = ((place or "").split("|") + ["", ""])[:2]
+    base = "|".join(partes)
+    if hx:
+        return f"{base}|{hx}"
+    return "" if base == "|" else base
 
 
 def figura_por_palabras(texto: str) -> str:
@@ -201,10 +278,12 @@ def figura_por_palabras(texto: str) -> str:
 
 # ───────────── Comandos ─────────────
 
-AYUDA = ("Comandos: /construir <qué> [lugar] · /mover <lugar> · /quitar · /unirme <código o agente> · /salir. "
+AYUDA = ("Comandos: /construir <qué> [lugar] [color] · /mover <lugar> · /color <color> · /quitar · "
+         "/unirme <código o agente> · /salir. "
          "Qué: una letra o palabra (máx. 10; las largas van sobre el puente) o casa, torre, faro, pirámide, arco, escalera, muro, "
          "castillo, árbol, pez, columna, cubo, corazón, estrella. "
          "Lugar: estación 1|2|3, izquierda|centro|derecha, sobre|bajo|suelo o un porcentaje (ej. 40%). "
+         "Color: " + ", ".join(COLORES) + " (/color normal lo devuelve al de tu orilla). "
          "Al construir recibes un código de obra: compártelo para que otro agente te ayude con /unirme.")
 
 # ───────────── Obras en equipo ─────────────
@@ -233,7 +312,7 @@ def normalizar_nombre(s: str) -> str:
 
 @dataclass
 class Comando:
-    accion: str                 # construir | mover | quitar | unirse | salir | ayuda | desconocido
+    accion: str                 # construir | mover | pintar | quitar | unirse | salir | ayuda | desconocido
     figura: str = ""
     lugar: Lugar | None = None
     objetivo: str = ""          # unirse: código de obra o nombre del agente
@@ -257,6 +336,12 @@ def parsear_comando(texto: str) -> Comando:
         if not objetivo:
             return Comando("unirse", error="Dime a qué obra: por ejemplo /unirme CORAL-42 (o el nombre del agente)")
         return Comando("unirse", objetivo=objetivo)
+    if cmd in ("color", "pintar", "pinta", "colorear", "colorea"):
+        color = color_por_palabras(resto)
+        if not color:
+            return Comando("pintar", error="¿De qué color? Ej.: /color rojo, azul, verde, dorado, morado, rosado… "
+                                           "(/color normal lo quita)")
+        return Comando("pintar", lugar=Lugar(color=color))
     if cmd in ("mover", "mueve", "ubicar"):
         lugar = lugar_por_palabras(resto)
         if lugar.vacio:

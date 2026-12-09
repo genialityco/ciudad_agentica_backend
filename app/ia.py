@@ -14,6 +14,7 @@ import hashlib
 import logging
 import re
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Optional
 
@@ -171,7 +172,11 @@ PROMPT_TAREA = ChatPromptTemplate.from_messages([
      "Tu dueño puede decir dónde: la pared tiene 3 estaciones (1 = orilla Hotel a la izquierda, 2 = el puente "
      "en el centro, 3 = orilla Centro a la derecha), un lado (izquierda, centro, derecha) y una altura "
      "(sobre el puente, colgando bajo el puente, en el suelo). Si no lo dice, deja esos campos vacíos.\n"
-     "Si pide mover su figura a otro lugar usa accion=mover; si pide quitarla, accion=quitar.\n"
+     "También puede pedir el COLOR de la figura (la luz de sus bloques): ponlo en el campo color en español "
+     "(rojo, naranja, amarillo, dorado, lima, verde, turquesa, celeste, azul, morado, lila, rosado, fucsia, blanco); "
+     "si pide quitar el color, color=normal; si no habla de color, déjalo vacío.\n"
+     "Si pide mover su figura a otro lugar usa accion=mover; si solo pide cambiarle el color a la que ya tiene, "
+     "accion=pintar; si pide quitarla, accion=quitar.\n"
      "Las figuras se pueden construir EN EQUIPO: cada obra tiene un código como CORAL-42. Si tu dueño pide "
      "unirte o ayudar a otro agente con su obra, usa accion=unirse y pon en objetivo_equipo el código o el nombre "
      "de ese agente; si pide dejar de ayudar o salir del equipo, accion=salir. No inventes códigos.\n"
@@ -186,7 +191,7 @@ FRASES_ROL = {"puente": "¡Voy al puente! Hay que unir las orillas.", "torres": 
 def _resultado(rol: str, reply: str, figure: str = "", lugar: Optional[figuras.Lugar] = None,
                accion: str = "ninguna", objetivo: str = "") -> dict[str, Any]:
     """
-    accion: ninguna | construir | mover | quitar | unirse | salir.
+    accion: ninguna | construir | mover | pintar | quitar | unirse | salir.
     Las obras en equipo (unirse, salir, códigos) las resuelve main.py, que tiene la base de datos.
     """
     lugar = lugar or figuras.Lugar()
@@ -199,7 +204,7 @@ def _resultado(rol: str, reply: str, figure: str = "", lugar: Optional[figuras.L
 
 def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lugar, reply: str,
             objetivo: str = "") -> dict[str, Any]:
-    """Arma el resultado de construir / mover / quitar / unirse / salir. reply vacío = frase automática."""
+    """Arma el resultado de construir / mover / pintar / quitar / unirse / salir. reply vacío = frase automática."""
     rol = agente["role"]
     actual = agente.get("figure") or ""
     if accion in ("unirse", "salir"):
@@ -209,10 +214,24 @@ def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lug
             return _resultado(rol, reply or "No tengo ninguna figura que quitar.", accion="quitar")
         return _resultado(rol, reply or f"Listo, desarmo mi {figuras.describir_figura(actual, articulo=False)}.", "-",
                           accion="quitar")
+    if accion == "pintar":
+        if not actual:
+            return _resultado(rol, "Todavía no tengo una figura que pintar. Pídeme una: /construir casa roja", accion="pintar")
+        if not lugar.color:
+            return _resultado(rol, reply or "¿De qué color la pinto? Por ejemplo /color azul", accion="pintar")
+        que = figuras.describir_figura(actual, articulo=False)
+        if not reply:
+            reply = f"¡Pinto mi {que} {lugar.texto_color()}!" if lugar.hex else f"¡Mi {que} vuelve a su color de siempre!"
+        # Mismo lugar exacto que tenía, solo cambia el color: Unity la repinta sin rehacerla.
+        return _resultado(rol, reply, actual, accion="pintar") | {
+            "place": figuras.repintar_place(agente.get("place") or "", lugar.hex),
+            "lugar_texto": lugar.texto_color() or "con el color de su orilla"}
     if accion == "mover":
         if not actual:
             return _resultado(rol, "Todavía no tengo una figura. Pídeme una: /construir casa estación 3", accion="mover")
         figura = actual
+        if not lugar.color:   # al moverla conserva su color
+            lugar = replace(lugar, color=figuras.color_de_place(agente.get("place") or ""))
     if not figura or not es_apto(figura.lstrip("#")):
         return _resultado(rol, reply or FRASES_ROL.get(rol, FRASES_ROL["libre"]))
     donde = lugar.texto()
@@ -231,7 +250,7 @@ def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lug
 
 
 def comando(agente: dict[str, Any], texto: str) -> dict[str, Any]:
-    """Comandos exactos (/construir, /mover, /quitar, /unirme, /salir, /ayuda): no pasan por la IA."""
+    """Comandos exactos (/construir, /mover, /color, /quitar, /unirme, /salir, /ayuda): no pasan por la IA."""
     c = figuras.parsear_comando(texto)
     if c.error:
         return _resultado(agente["role"], c.error)
@@ -266,6 +285,9 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
         if re.search(r"\b(?:quita\w*|deshaz\w*|borra\w*|desarma\w*)\b", t):
             return _accion(agente, "quitar", "", lugar_reglas, "")
         figura = figuras.figura_por_palabras(texto)
+        if (not figura and lugar_reglas.color and lugar_reglas.vacio
+                and re.search(r"\b(?:pinta\w*|colorea\w*|color|cambia\w*|ponla|ponle|hazla|vuelve\w*)\b", t)):
+            return _accion(agente, "pintar", "", lugar_reglas, "")
         if not figura and re.search(r"\b(?:mueve\w*|mover|lleva\w*|cambia\w*)\b", t) and not lugar_reglas.vacio:
             return _accion(agente, "mover", "", lugar_reglas, "")
         return _accion(agente, "construir", figura, lugar_reglas, "")
@@ -275,9 +297,13 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
         lugar = lugar_reglas
     elif lugar_reglas.porcentaje is not None:
         lugar.porcentaje = lugar_reglas.porcentaje
+    # El color que entendió Gemini; si no dijo nada, el que se lea en el texto.
+    lugar.color = figuras.color_por_palabras(r.color) if r.color.strip() else lugar_reglas.color
     agente = {**agente, "role": r.rol}
     if r.accion == "unirse":
         return _accion(agente, "unirse", "", lugar, r.respuesta, codigo or r.objetivo_equipo.strip())
+    if r.accion == "pintar" or (r.accion == "ninguna" and lugar.color and actual and lugar.vacio):
+        return _accion(agente, "pintar", "", lugar, r.respuesta)
     if r.accion in ("mover", "quitar", "salir"):
         return _accion(agente, r.accion, "", lugar, r.respuesta)
     if r.accion == "construir":

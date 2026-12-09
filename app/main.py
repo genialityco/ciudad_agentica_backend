@@ -339,14 +339,17 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
                 eventos.push("task", agent_id=agent_id, role=r["role"], text=reply, name=r["agent_name"])
             return TareaOut(rol=r["role"], respuesta=reply, obra=code or "")
 
-        if accion == "mover" and mi_obra and not soy_dueno:
-            res = {**res, "figure": "", "reply": f"Esa obra es de {mi_obra['owner_name']}: solo su dueño puede moverla."}
+        # Mover o pintar cambian la misma obra (mismo código, el equipo sigue): solo su dueño puede.
+        misma_obra = accion in ("mover", "pintar")
+        if misma_obra and mi_obra and not soy_dueno:
+            verbo = "moverla" if accion == "mover" else "cambiarle el color"
+            res = {**res, "figure": "", "reply": f"Esa obra es de {mi_obra['owner_name']}: solo su dueño puede {verbo}."}
 
         fig = res["figure"]
         reply = res["reply"]
         obra_code = mi_obra["code"] if mi_obra else ""
         if fig and fig != "-":
-            if accion == "mover" and soy_dueno:
+            if misma_obra and soy_dueno:
                 await run(db.update_obra, obra_code, {"figure": fig, "place": res["place"]})
             else:
                 # Figura nueva = obra nueva. La anterior se cierra (o deja de ayudar en la de otro).

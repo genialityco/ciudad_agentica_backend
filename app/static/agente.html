@@ -38,14 +38,17 @@
   </form>
 
   <details class="ayuda-comandos">
-    <summary>Construir figuras y elegir dónde</summary>
+    <summary>Construir figuras, elegir dónde y de qué color</summary>
     <p>Pídelo con tus palabras o con un comando (toca un ejemplo para usarlo):</p>
     <p>
       <button type="button" class="ejemplo">/construir casa estación 3 izquierda</button>
-      <button type="button" class="ejemplo">/construir S estación 2 bajo</button>
+      <button type="button" class="ejemplo">/construir S estación 2 bajo rojo</button>
       <button type="button" class="ejemplo">/construir "HOLA" estación 2 sobre</button>
+      <button type="button" class="ejemplo">/construir corazón rosado</button>
       <button type="button" class="ejemplo">/construir faro 15%</button>
       <button type="button" class="ejemplo">/mover estación 1 derecha</button>
+      <button type="button" class="ejemplo">/color azul</button>
+      <button type="button" class="ejemplo">/color normal</button>
       <button type="button" class="ejemplo">/quitar</button>
     </p>
     <p><b>En equipo:</b> al construir, tu agente recibe un <b>código de obra</b> (ej. CORAL-42). Compártelo y tu
@@ -59,6 +62,9 @@
       árbol, pez, columna, cubo, corazón, estrella.</p>
     <p><b>Dónde:</b> estación 1 (orilla Hotel), 2 (puente) o 3 (orilla Centro) · izquierda, centro o derecha ·
       sobre o bajo el puente, o en el suelo · o un porcentaje de la pared, de 0% (izquierda) a 100% (derecha).</p>
+    <p><b>Color:</b> rojo, naranja, amarillo, dorado, lima, verde, turquesa, celeste, azul, morado, lila, rosado, fucsia
+      o blanco. Cada bloque cambia su luz a ese color al colocarse; con <code>/color</code> repintas tu figura sin
+      deshacerla, y <code>/color normal</code> la devuelve al color de tu orilla.</p>
   </details>
 
   <div class="tarjeta" id="respuesta" hidden></div>
