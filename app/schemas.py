@@ -78,8 +78,8 @@ class InterpretacionTarea(BaseModel):
         "Si pide una estructura: exactamente uno de CASA, TORRE, FARO, PIRAMIDE, ARCO, ESCALERA, MURO, "
         "CASTILLO, ARBOL, PEZ, COLUMNA, CUBO, CORAZON, ESTRELLA. Vacío si no."))
     texto: str = Field(default="", description=(
-        "Si pide letras, un número o una palabra: el texto en MAYÚSCULAS sin tildes, máximo 6 caracteres "
-        "(ej. 'S', '2027', 'HOLA'). Vacío si no."))
+        "Si pide letras, un número o una palabra: el texto en MAYÚSCULAS sin tildes, máximo 10 caracteres "
+        "(ej. 'S', '2027', 'ANDICOM'). Vacío si no."))
     estacion: int = Field(default=0, ge=0, le=3, description=(
         "Dónde de la pared: 1 = orilla Hotel (izquierda), 2 = el puente (centro), 3 = orilla Centro (derecha). "
         "0 si no lo dice."))

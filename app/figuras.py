@@ -3,7 +3,7 @@ Figuras que los agentes construyen por encargo: letras/números o estructuras de
 y el lugar de la pared donde van.
 
 Formato que recibe Unity:
-  figure  "S", "HOLA", "2027"  → letras (máx. 6)
+  figure  "S", "HOLA", "ANDICOM" → letras (máx. 10; las largas van encima del puente)
           "#CASA", "#FARO"…    → estructura del catálogo (ver FigureFont.cs)
           "-"                  → quitar la figura del agente
           ""                   → no cambia nada
@@ -20,7 +20,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Optional
 
-MAX_LETRAS = 6
+MAX_LETRAS = 10   # las de más de ~4 letras solo caben encima del puente, de orilla a orilla
 
 # Nombre en el catálogo de Unity → (cómo se dice, sinónimos sin tildes)
 ESTRUCTURAS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -49,10 +49,24 @@ def sin_tildes(s: str) -> str:
     return unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
 
 
+# Ancho de cada carácter en bloques (igual que FigureFont.cs en Unity) y ancho máximo de la pared:
+# encima del puente de orilla a orilla caben 42 columnas.
+ANCHO_LETRA = {"M": 5, "W": 5, "N": 4, " ": 1}
+MAX_ANCHO = 42
+
+
+def ancho_texto(s: str) -> int:
+    """Columnas de bloques que ocupa el texto: letras + una columna de aire entre ellas."""
+    return sum(ANCHO_LETRA.get(c, 3) for c in s) + max(0, len(s) - 1)
+
+
 def normalizar_texto(s: str) -> str:
-    """Letras y números que Unity sabe dibujar (A-Z, 0-9, espacios), máximo 6."""
+    """Letras y números que Unity sabe dibujar (A-Z, 0-9, espacios): máximo 10 y que quepan en la pared."""
     s = re.sub(r"\s+", " ", sin_tildes(s).upper()).strip()
-    return re.sub(r"[^A-Z0-9 ]", "", s)[:MAX_LETRAS].strip()
+    s = re.sub(r"[^A-Z0-9 ]", "", s)[:MAX_LETRAS].strip()
+    while s and ancho_texto(s) > MAX_ANCHO:
+        s = s[:-1].rstrip()
+    return s
 
 
 def estructura(nombre_o_sinonimo: str) -> str:
@@ -161,10 +175,13 @@ def figura_por_palabras(texto: str) -> str:
     """Busca una figura en lenguaje natural (modo sin IA). '' si no hay."""
     t = sin_tildes(texto).lower()
     comilla = r"[\"'«“]?"
+    n = MAX_LETRAS
+    # Que el artículo de "escribe la palabra X" nunca se tome como la palabra.
+    no_articulo = r"(?!(?:la|el|una?|mi|en|sobre|bajo|palabra)\b)"
     patrones = (
         rf"\bletra\s+{comilla}([a-z0-9])\b",
-        rf"\bnumero\s+{comilla}([0-9]{{1,6}})\b",
-        rf"\b(?:palabra|escrib\w*|deletre\w*)\s+(?:la palabra\s+)?{comilla}([a-z0-9]{{1,6}})\b",
+        rf"\bnumero\s+{comilla}([0-9]{{1,{n}}})\b",
+        rf"\b(?:palabra|escrib\w*|deletre\w*)\s+(?:la palabra\s+)?{comilla}{no_articulo}([a-z0-9]{{1,{n}}})\b",
     )
     for p in patrones:
         m = re.search(p, t)
@@ -185,7 +202,7 @@ def figura_por_palabras(texto: str) -> str:
 # ───────────── Comandos ─────────────
 
 AYUDA = ("Comandos: /construir <qué> [lugar] · /mover <lugar> · /quitar · /unirme <código o agente> · /salir. "
-         "Qué: una letra o palabra (máx. 6) o casa, torre, faro, pirámide, arco, escalera, muro, "
+         "Qué: una letra o palabra (máx. 10; las largas van sobre el puente) o casa, torre, faro, pirámide, arco, escalera, muro, "
          "castillo, árbol, pez, columna, cubo, corazón, estrella. "
          "Lugar: estación 1|2|3, izquierda|centro|derecha, sobre|bajo|suelo o un porcentaje (ej. 40%). "
          "Al construir recibes un código de obra: compártelo para que otro agente te ayude con /unirme.")

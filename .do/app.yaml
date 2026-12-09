@@ -9,7 +9,7 @@ region: nyc
 services:
   - name: servidor
     github:
-      repo: CAMBIAR_USUARIO/ciudad-agentica-servidor
+      repo: genialityco/ciudad_agentica_backend
       branch: main
       deploy_on_push: true          # apágalo durante el evento para que un push no reinicie el servidor
     dockerfile_path: Dockerfile
@@ -21,7 +21,7 @@ services:
       http_path: /healthz
     envs:
       - key: PUBLIC_BASE_URL
-        value: https://CAMBIAR.tudominio.com
+        value: https://ciudad-agentica-ceajy.ondigitalocean.app
       - key: GEMINI_MODEL
         value: gemini-flash-latest
       - key: COUNCIL_INTERVAL

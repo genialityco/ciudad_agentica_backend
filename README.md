@@ -65,7 +65,7 @@ Desde la página del agente (`/agente/{id}`) la persona puede pedir una figura c
 | Comando | Qué hace |
 |---|---|
 | `/construir casa estación 3 izquierda` | Construye una estructura del catálogo en ese lugar |
-| `/construir "HOLA" estación 2 sobre` | Letras o números (máx. 6), entre comillas o como primera palabra |
+| `/construir "HOLA" estación 2 sobre` | Letras o números (máx. 10), entre comillas o como primera palabra. Las de más de ~4 letras van encima del puente, de orilla a orilla |
 | `/construir faro 15%` | Lugar como porcentaje de la pared: 0% = izquierda, 100% = derecha |
 | `/mover estación 1 derecha` | Lleva su figura actual a otro lugar |
 | `/quitar` | Deshace su figura (los bloques vuelven a ser energía) |
