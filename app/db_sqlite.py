@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS obras (
+    code TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    owner_name TEXT NOT NULL,
+    team TEXT NOT NULL,
+    figure TEXT NOT NULL,
+    place TEXT NOT NULL DEFAULT '',
+    members TEXT NOT NULL DEFAULT '[]',
+    active INTEGER NOT NULL DEFAULT 1
+);
 """
 
 
@@ -67,7 +78,7 @@ def init() -> None:
     _conn.execute("PRAGMA journal_mode=WAL")
     _conn.executescript(SCHEMA)
     cols = {row[1] for row in _conn.execute("PRAGMA table_info(agents)")}
-    for col in ("figure", "place"):  # bases creadas antes de las figuras
+    for col in ("figure", "place", "obra", "obra_owner"):  # bases creadas antes de las figuras y obras
         if col not in cols:
             _conn.execute(f"ALTER TABLE agents ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     _conn.commit()
@@ -124,6 +135,66 @@ def count_by_team() -> dict[str, int]:
     for r in rows:
         out[r["team"]] = r["n"]
     return out
+
+
+def set_agent_obra(agent_id: str, code: str, owner_id: str) -> None:
+    """A qué obra pertenece el agente ("" = ninguna) y quién es su dueño."""
+    _exec("UPDATE agents SET obra = ?, obra_owner = ? WHERE id = ?", (code, owner_id if code else "", agent_id))
+
+
+# ───────────── Obras en equipo ─────────────
+
+def _obra_row(r: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if r is None:
+        return None
+    return {**r, "members": json.loads(r["members"] or "[]"), "active": bool(r["active"])}
+
+
+def create_obra(o: dict[str, Any]) -> None:
+    _exec("""INSERT INTO obras (code, created_at, owner_id, owner_name, team, figure, place, members, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+          (o["code"], now(), o["owner_id"], o["owner_name"], o["team"], o["figure"], o.get("place", ""),
+           json.dumps(list(o.get("members", [])))))
+
+
+def get_obra(code: str) -> Optional[dict[str, Any]]:
+    return _obra_row(_one("SELECT * FROM obras WHERE code = ?", (code,)))
+
+
+def update_obra(code: str, fields: dict[str, Any]) -> None:
+    allowed = {"figure", "place", "active", "members"}
+    sets, args = [], []
+    for k, v in fields.items():
+        if k not in allowed:
+            continue
+        sets.append(f"{k} = ?")
+        args.append(json.dumps(v) if k == "members" else int(v) if k == "active" else v)
+    if sets:
+        _exec(f"UPDATE obras SET {', '.join(sets)} WHERE code = ?", (*args, code))
+
+
+def add_obra_member(code: str, agent_id: str) -> None:
+    with _lock:
+        assert _conn is not None
+        r = _conn.execute("SELECT members FROM obras WHERE code = ?", (code,)).fetchone()
+        if r is None:
+            return
+        members = json.loads(r[0] or "[]")
+        if agent_id not in members:
+            members.append(agent_id)
+        _conn.execute("UPDATE obras SET members = ? WHERE code = ?", (json.dumps(members), code))
+        _conn.commit()
+
+
+def remove_obra_member(code: str, agent_id: str) -> None:
+    with _lock:
+        assert _conn is not None
+        r = _conn.execute("SELECT members FROM obras WHERE code = ?", (code,)).fetchone()
+        if r is None:
+            return
+        members = [m for m in json.loads(r[0] or "[]") if m != agent_id]
+        _conn.execute("UPDATE obras SET members = ? WHERE code = ?", (json.dumps(members), code))
+        _conn.commit()
 
 
 def set_role(agent_id: str, role: str, figure: Optional[str] = None, place: str = "") -> None:

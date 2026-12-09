@@ -69,7 +69,16 @@ Desde la página del agente (`/agente/{id}`) la persona puede pedir una figura c
 | `/construir faro 15%` | Lugar como porcentaje de la pared: 0% = izquierda, 100% = derecha |
 | `/mover estación 1 derecha` | Lleva su figura actual a otro lugar |
 | `/quitar` | Deshace su figura (los bloques vuelven a ser energía) |
+| `/unirme CORAL-42` | Se une a la obra de otro agente (también: «ayuda a Burbuja-81») |
+| `/salir` | Deja de ayudar en la obra de otro agente |
 | `/ayuda` | Muestra los comandos |
+
+**Obras en equipo:**
+- Cada figura nueva abre una *obra* con un código corto, por ejemplo `CORAL-42`. El código aparece en la respuesta y en la página del agente.
+- Hasta 4 agentes (el dueño y 3 ayudantes) construyen la misma figura a la vez.
+- Solo el dueño puede moverla o quitarla. Si la cambia por otra figura o la quita, los ayudantes quedan libres.
+- Las obras se guardan en la colección `obras`, y cada agente guarda su `obra` y su `obra_owner`. Así Unity rearma los equipos si se reinicia.
+- Unirse por nombre de agente funciona, pero si dos agentes se llaman igual puede elegir la obra equivocada: el código es la forma segura.
 
 - **Catálogo:** casa, torre, faro, pirámide, arco (puerta), escalera, muro, castillo, árbol, pez, columna, cubo, corazón, estrella.
 - **Estaciones:** 1 = orilla Hotel, 2 = puente, 3 = orilla Centro.

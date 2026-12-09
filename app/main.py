@@ -25,7 +25,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import db, eventos, ia
+from . import db, eventos, figuras, ia
 from .config import settings
 from .schemas import AgentOut, EnergiaIn, EstadoCiudad, SembrarIn, TareaIn, TareaOut
 
@@ -204,7 +204,109 @@ def ver_agente(agent_id: str):
     r = db.get_agent(agent_id)
     if not r:
         raise HTTPException(404, "Ese agente no existe")
-    return agent_out(r)
+    out = agent_out(r)
+    obra = db.get_obra(r.get("obra") or "") if r.get("obra") else None
+    if obra and obra.get("active"):
+        nombres = []
+        for m in obra.get("members", []):
+            a = r if m == agent_id else db.get_agent(m)
+            if a:
+                nombres.append(a["agent_name"])
+        out.obra = obra["code"]
+        out.obra_figura = obra.get("figure", "")
+        out.obra_dueno = obra.get("owner_name", "")
+        out.obra_es_mia = obra.get("owner_id") == agent_id
+        out.equipo = nombres
+    return out
+
+
+# ───────────── Obras en equipo ─────────────
+# Cada figura nueva abre una obra con un código (CORAL-42). Otros agentes se unen con /unirme CÓDIGO
+# (o "ayuda a <nombre>") y construyen la misma figura en paralelo. Máximo figuras.MAX_EQUIPO agentes.
+
+_obras_lock = asyncio.Lock()   # una sola instancia del servidor: basta con un candado en memoria
+
+
+async def _obra_activa(code: str) -> Optional[dict[str, Any]]:
+    if not code:
+        return None
+    o = await run(db.get_obra, code)
+    return o if o and o.get("active") else None
+
+
+async def _nueva_obra(r: dict[str, Any], figura: str, place: str) -> str:
+    for _ in range(30):
+        code = figuras.nuevo_codigo()
+        if not await _obra_activa(code):
+            break
+    await run(db.create_obra, {"code": code, "owner_id": r["id"], "owner_name": r["agent_name"], "team": r["team"],
+                               "figure": figura, "place": place, "members": [r["id"]]})
+    await run(db.set_agent_obra, r["id"], code, r["id"])
+    return code
+
+
+async def _cerrar_obra(obra: dict[str, Any]) -> None:
+    """El dueño deshace o cambia su figura: los ayudantes quedan libres."""
+    await run(db.update_obra, obra["code"], {"active": False})
+    for m in obra.get("members", []):
+        if m != obra["owner_id"]:
+            await run(db.set_agent_obra, m, "", "")
+            eventos.push("leave", agent_id=m, text="", obra=obra["code"])
+
+
+async def _obra_por_objetivo(objetivo: str) -> Optional[dict[str, Any]]:
+    """Busca la obra por código (CORAL-42) o por el nombre del agente que la construye o ayuda."""
+    code = figuras.buscar_codigo(objetivo)
+    if code:
+        return await _obra_activa(code)
+    buscado = figuras.normalizar_nombre(objetivo)
+    if len(buscado) < 3:
+        return None
+    mejor, largo = None, 0
+    for a in await run(db.recent_agents, 300):
+        n = figuras.normalizar_nombre(a.get("agent_name", ""))
+        if len(n) >= 3 and n in buscado and len(n) > largo and a.get("obra"):
+            mejor, largo = a, len(n)
+    return await _obra_activa(mejor["obra"]) if mejor else None
+
+
+async def _unirse(r: dict[str, Any], res: dict[str, Any], mi_obra: Optional[dict[str, Any]], soy_dueno: bool):
+    agent_id = r["id"]
+    obra = await _obra_por_objetivo(res.get("objetivo", ""))
+    if not obra:
+        return "No encuentro esa obra. Pídele a tu amigo el código, por ejemplo CORAL-42.", None
+    que = figuras.describir_figura(obra["figure"], articulo=False)
+    if obra["owner_id"] == agent_id:
+        return f"¡La obra {obra['code']} ya es mía!", None
+    if agent_id in obra.get("members", []):
+        return f"¡Ya estoy ayudando en la obra {obra['code']}!", None
+    if len(obra.get("members", [])) >= figuras.MAX_EQUIPO:
+        return f"La obra {obra['code']} ya tiene equipo completo ({figuras.MAX_EQUIPO} agentes).", None
+
+    if soy_dueno and mi_obra:
+        await _cerrar_obra(mi_obra)                  # deja su propia figura para ayudar
+        await run(db.set_role, agent_id, r["role"], "", "")
+    elif mi_obra:
+        await run(db.remove_obra_member, mi_obra["code"], agent_id)
+    await run(db.add_obra_member, obra["code"], agent_id)
+    await run(db.set_agent_obra, agent_id, obra["code"], obra["owner_id"])
+    reply = res["reply"] or f"¡Me uno a la obra {obra['code']}! Ayudo a {obra['owner_name']} con su {que}."
+    eventos.push("join", agent_id=agent_id, other_id=obra["owner_id"], text=reply, obra=obra["code"],
+                 name=r["agent_name"])
+    await run(db.log, "equipo", f"{r['agent_name']} se une a {obra['owner_name']} para construir su {que} en equipo.")
+    return reply, obra["code"]
+
+
+async def _salir(r: dict[str, Any], res: dict[str, Any], mi_obra: Optional[dict[str, Any]], soy_dueno: bool):
+    if not mi_obra:
+        return "No estoy en ninguna obra en equipo."
+    if soy_dueno:
+        return "Esa obra es mía: para deshacerla usa /quitar."
+    await run(db.remove_obra_member, mi_obra["code"], r["id"])
+    await run(db.set_agent_obra, r["id"], "", "")
+    reply = res["reply"] or f"Listo, dejo la obra {mi_obra['code']}."
+    eventos.push("leave", agent_id=r["id"], text=reply, obra=mi_obra["code"])
+    return reply
 
 
 @app.post("/api/agents/{agent_id}/tarea", response_model=TareaOut)
@@ -213,19 +315,62 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
     r = await run(db.get_agent, agent_id)
     if not r:
         raise HTTPException(404, "Ese agente no existe")
-    res = await ia.interpretar_tarea(r, body.texto.strip())
+    texto = body.texto.strip()
+    res = await ia.interpretar_tarea(r, texto)
     if res.get("solo_respuesta"):   # /ayuda: solo se le contesta al celular
         return TareaOut(rol=r["role"], respuesta=res["reply"])
-    fig = res["figure"]
-    # "" = no cambia la figura guardada; "-" = se borra; otra = la nueva figura con su lugar.
-    guardar = None if fig == "" else ("" if fig == "-" else fig)
-    await run(db.set_role, agent_id, res["role"], guardar, res["place"])
-    await run(db.insert_task, agent_id, body.texto.strip(), res["reply"], r["agent_name"], r["team"])
-    eventos.push("task", agent_id=agent_id, role=res["role"], text=res["reply"], name=r["agent_name"],
-                 figure=fig, place=res["place"])
-    await run(db.log, "tarea", f"{r['agent_name']}: «{res['reply']}»")
-    return TareaOut(rol=res["role"], respuesta=res["reply"], figura="" if fig == "-" else fig,
-                    lugar=res["lugar_texto"])
+
+    async with _obras_lock:
+        r = await run(db.get_agent, agent_id) or r
+        mi_obra = await _obra_activa(r.get("obra") or "")
+        soy_dueno = bool(mi_obra and mi_obra["owner_id"] == agent_id)
+        accion = res.get("accion", "ninguna")
+        if accion == "quitar" and mi_obra and not soy_dueno:
+            accion = "salir"          # un ayudante "quita" = se sale del equipo
+
+        # Unirse / salir: solo cambia el equipo, no la figura propia.
+        if accion in ("unirse", "salir"):
+            if accion == "unirse":
+                reply, code = await _unirse(r, res, mi_obra, soy_dueno)
+            else:
+                reply, code = await _salir(r, res, mi_obra, soy_dueno), ""
+            await run(db.insert_task, agent_id, texto, reply, r["agent_name"], r["team"])
+            if not code and accion == "unirse":   # no se pudo: el agente lo dice en la pared
+                eventos.push("task", agent_id=agent_id, role=r["role"], text=reply, name=r["agent_name"])
+            return TareaOut(rol=r["role"], respuesta=reply, obra=code or "")
+
+        if accion == "mover" and mi_obra and not soy_dueno:
+            res = {**res, "figure": "", "reply": f"Esa obra es de {mi_obra['owner_name']}: solo su dueño puede moverla."}
+
+        fig = res["figure"]
+        reply = res["reply"]
+        obra_code = mi_obra["code"] if mi_obra else ""
+        if fig and fig != "-":
+            if accion == "mover" and soy_dueno:
+                await run(db.update_obra, obra_code, {"figure": fig, "place": res["place"]})
+            else:
+                # Figura nueva = obra nueva. La anterior se cierra (o deja de ayudar en la de otro).
+                if soy_dueno:
+                    await _cerrar_obra(mi_obra)
+                elif mi_obra:
+                    await run(db.remove_obra_member, mi_obra["code"], agent_id)
+                obra_code = await _nueva_obra(r, fig, res["place"])
+                reply = f"{reply} Código de obra: {obra_code}"
+        elif fig == "-":
+            if soy_dueno:
+                await _cerrar_obra(mi_obra)
+            await run(db.set_agent_obra, agent_id, "", "")
+            obra_code = ""
+
+        # "" = no cambia la figura guardada; "-" = se borra; otra = la nueva figura con su lugar.
+        guardar = None if fig == "" else ("" if fig == "-" else fig)
+        await run(db.set_role, agent_id, res["role"], guardar, res["place"])
+        await run(db.insert_task, agent_id, texto, reply, r["agent_name"], r["team"])
+        eventos.push("task", agent_id=agent_id, role=res["role"], text=reply, name=r["agent_name"],
+                     figure=fig, place=res["place"], obra=obra_code if fig and fig != "-" else "")
+    await run(db.log, "tarea", f"{r['agent_name']}: «{reply}»")
+    return TareaOut(rol=res["role"], respuesta=reply, figura="" if fig == "-" else fig,
+                    lugar=res["lugar_texto"], obra=obra_code if fig and fig != "-" else "")
 
 
 _badge_cooldown: dict[str, float] = {}
@@ -319,7 +464,7 @@ def unity_events(after: int = Query(-1), x_unity_token: Optional[str] = Header(d
             "color": e.get("color", ""), "text": e.get("text", ""), "station": e.get("station", 0),
             "count": e.get("count", 0), "focus_hotel": e.get("focus_hotel", -1.0),
             "focus_centro": e.get("focus_centro", -1.0), "figure": e.get("figure", ""),
-            "place": e.get("place", ""),
+            "place": e.get("place", ""), "obra": e.get("obra", ""),
         })
     return {"boot": eventos.BOOT, "last_id": full[-1]["id"] if full else after, "events": full}
 
@@ -330,7 +475,8 @@ def unity_agents(x_unity_token: Optional[str] = Header(default=None)):
     check_unity(x_unity_token)
     rows = db.recent_agents(200)
     return {"agents": [{"agent_id": r["id"], "team": r["team"], "name": r["agent_name"], "role": r["role"],
-                        "color": r["color"], "blocks": r.get("blocks", 0), "figure": r.get("figure") or "", "place": r.get("place") or ""}
+                        "color": r["color"], "blocks": r.get("blocks", 0), "figure": r.get("figure") or "", "place": r.get("place") or "",
+                        "obra": r.get("obra") or "", "obra_owner": r.get("obra_owner") or ""}
                        for r in rows]}
 
 

@@ -15,6 +15,7 @@ La pared: estación 1 = orilla Hotel (izquierda), estación 2 = puente (centro),
 from __future__ import annotations
 
 import re
+import secrets
 import unicodedata
 from dataclasses import dataclass
 from typing import Optional
@@ -183,17 +184,42 @@ def figura_por_palabras(texto: str) -> str:
 
 # ───────────── Comandos ─────────────
 
-AYUDA = ("Comandos: /construir <qué> [lugar] · /mover <lugar> · /quitar. "
+AYUDA = ("Comandos: /construir <qué> [lugar] · /mover <lugar> · /quitar · /unirme <código o agente> · /salir. "
          "Qué: una letra o palabra (máx. 6) o casa, torre, faro, pirámide, arco, escalera, muro, "
          "castillo, árbol, pez, columna, cubo, corazón, estrella. "
-         "Lugar: estación 1|2|3, izquierda|centro|derecha, sobre|bajo|suelo o un porcentaje (ej. 40%).")
+         "Lugar: estación 1|2|3, izquierda|centro|derecha, sobre|bajo|suelo o un porcentaje (ej. 40%). "
+         "Al construir recibes un código de obra: compártelo para que otro agente te ayude con /unirme.")
+
+# ───────────── Obras en equipo ─────────────
+
+MAX_EQUIPO = 4   # dueño + 3 ayudantes
+PALABRAS_OBRA = ("CORAL", "PERLA", "MAREA", "FARO", "ALGA", "ONDA", "BRISA", "NACAR", "OLA", "ARRECIFE", "CONCHA", "BURBUJA")
+RE_CODIGO = re.compile(r"\b([A-Za-z]{3,9})\s*-\s*(\d{2})\b")
+
+
+def nuevo_codigo() -> str:
+    """Código corto para compartir de viva voz: CORAL-42."""
+    return f"{secrets.choice(PALABRAS_OBRA)}-{secrets.randbelow(90) + 10}"
+
+
+def buscar_codigo(texto: str) -> str:
+    """'únete a coral-42' → 'CORAL-42' (o '' si no hay código)."""
+    for m in RE_CODIGO.finditer(sin_tildes(texto)):
+        if m.group(1).upper() in PALABRAS_OBRA:
+            return f"{m.group(1).upper()}-{m.group(2)}"
+    return ""
+
+
+def normalizar_nombre(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", sin_tildes(s).lower())
 
 
 @dataclass
 class Comando:
-    accion: str                 # construir | mover | quitar | ayuda | desconocido
+    accion: str                 # construir | mover | quitar | unirse | salir | ayuda | desconocido
     figura: str = ""
     lugar: Lugar | None = None
+    objetivo: str = ""          # unirse: código de obra o nombre del agente
     error: str = ""
 
 
@@ -207,6 +233,13 @@ def parsear_comando(texto: str) -> Comando:
         return Comando("ayuda")
     if cmd in ("quitar", "borrar", "deshacer"):
         return Comando("quitar")
+    if cmd in ("salir", "dejar", "abandonar"):
+        return Comando("salir")
+    if cmd in ("unirme", "unir", "unirse", "ayudar", "equipo"):
+        objetivo = buscar_codigo(resto) or re.sub(r"^(?:a|al|con)\s+", "", resto.strip(), flags=re.I).strip()
+        if not objetivo:
+            return Comando("unirse", error="Dime a qué obra: por ejemplo /unirme CORAL-42 (o el nombre del agente)")
+        return Comando("unirse", objetivo=objetivo)
     if cmd in ("mover", "mueve", "ubicar"):
         lugar = lugar_por_palabras(resto)
         if lugar.vacio:

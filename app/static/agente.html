@@ -19,6 +19,12 @@
     <div class="sub" style="margin:0">bloques de luz colocados</div>
   </div>
 
+  <div class="tarjeta centro" id="obra" hidden>
+    <div class="sub" style="margin:0" id="obra-titulo">Obra en equipo</div>
+    <div class="codigo-obra" id="obra-codigo"></div>
+    <div class="sub" style="margin:0" id="obra-detalle"></div>
+  </div>
+
   <div class="tarjeta" id="nuevo" hidden>
     <strong>¡Mira la pared!</strong> Tu agente está naciendo de una semilla de luz en la orilla <span id="orilla2"></span>.
     Cada vez que muestres tu escarapela en una estación, le llevas energía para construir.
@@ -41,6 +47,13 @@
       <button type="button" class="ejemplo">/construir faro 15%</button>
       <button type="button" class="ejemplo">/mover estación 1 derecha</button>
       <button type="button" class="ejemplo">/quitar</button>
+    </p>
+    <p><b>En equipo:</b> al construir, tu agente recibe un <b>código de obra</b> (ej. CORAL-42). Compártelo y tu
+      amigo escribe <code>/unirme CORAL-42</code> (o «ayuda a» y el nombre de tu agente): construirán la misma figura
+      juntos, hasta 4 agentes. Para dejar de ayudar: <code>/salir</code>.</p>
+    <p>
+      <button type="button" class="ejemplo">/unirme CORAL-42</button>
+      <button type="button" class="ejemplo">/salir</button>
     </p>
     <p><b>Qué:</b> una letra o palabra (máx. 6) o casa, torre, faro, pirámide, arco, escalera, muro, castillo,
       árbol, pez, columna, cubo, corazón, estrella.</p>
@@ -78,6 +91,20 @@
       document.getElementById("bloques").textContent = a.bloques;
       document.getElementById("orilla2").textContent = a.orilla === "hotel" ? "del Hotel" : "del Centro";
       document.getElementById("nuevo").hidden = !esNuevo;
+
+      // Obra en equipo: código para compartir y quiénes la construyen.
+      const obra = document.getElementById("obra");
+      obra.hidden = !a.obra;
+      if (a.obra) {
+        const soyDueno = a.obra_es_mia;
+        const fig = a.obra_figura || "";
+        const que = fig.startsWith("#") ? fig.slice(1).toLowerCase() : "«" + fig + "»";
+        document.getElementById("obra-titulo").textContent =
+          soyDueno ? "Comparte este código para construir en equipo" : "Ayudando en la obra de " + a.obra_dueno;
+        document.getElementById("obra-codigo").textContent = a.obra;
+        document.getElementById("obra-detalle").textContent =
+          "Construyen " + que + ": " + (a.equipo || []).join(", ") + " (" + (a.equipo || []).length + "/4)";
+      }
       document.title = a.nombre_agente + " · Ciudad Agéntica";
     } catch (err) {
       document.getElementById("nombre").textContent = "No encontramos este agente";

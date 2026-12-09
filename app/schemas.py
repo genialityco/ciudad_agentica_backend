@@ -38,6 +38,11 @@ class AgentOut(BaseModel):
     saludo: str
     bloques: int
     creado: str
+    obra: str = ""                 # código de la obra en equipo en la que está (dueño o ayudante)
+    obra_figura: str = ""
+    obra_dueno: str = ""
+    obra_es_mia: bool = False
+    equipo: list[str] = []
 
 
 class TareaOut(BaseModel):
@@ -45,6 +50,7 @@ class TareaOut(BaseModel):
     respuesta: str
     figura: str = ""
     lugar: str = ""
+    obra: str = ""
 
 
 # ───────────── Salidas estructuradas de Gemini ─────────────
@@ -62,9 +68,12 @@ class PerfilAgente(BaseModel):
 class InterpretacionTarea(BaseModel):
     """Cómo entiende el agente una tarea que le asigna su dueño."""
     rol: Rol = Field(description="El rol que asume el agente con esta tarea")
-    accion: Literal["ninguna", "construir", "mover", "quitar"] = Field(default="ninguna", description=(
+    accion: Literal["ninguna", "construir", "mover", "quitar", "unirse", "salir"] = Field(default="ninguna", description=(
         "construir: hacer una figura nueva; mover: llevar su figura actual a otro lugar; "
-        "quitar: deshacer su figura; ninguna: la tarea no habla de figuras"))
+        "quitar: deshacer su figura; unirse: ayudar a otro agente con su obra (necesita código o nombre del agente); "
+        "salir: dejar de ayudar en la obra de otro; ninguna: la tarea no habla de figuras ni de obras"))
+    objetivo_equipo: str = Field(default="", description=(
+        "Si accion=unirse: el código de obra (ej. CORAL-42) o el nombre del agente al que va a ayudar, tal como lo escribió. Vacío si no."))
     estructura: str = Field(default="", description=(
         "Si pide una estructura: exactamente uno de CASA, TORRE, FARO, PIRAMIDE, ARCO, ESCALERA, MURO, "
         "CASTILLO, ARBOL, PEZ, COLUMNA, CUBO, CORAZON, ESTRELLA. Vacío si no."))

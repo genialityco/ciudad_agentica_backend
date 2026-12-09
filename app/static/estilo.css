@@ -87,7 +87,12 @@ button.secundario { background: transparent; color: var(--turquesa); border: 1px
 }
 .chip.naranja { background: rgba(255, 154, 61, 0.15); color: var(--naranja); }
 
+.codigo-obra {
+  font-size: 2rem; font-weight: 800; letter-spacing: 0.08em; color: var(--naranja);
+  font-family: ui-monospace, Consolas, monospace; margin: 4px 0;
+}
 .ayuda-comandos { margin-top: 14px; font-size: 0.9rem; color: var(--suave); }
+.ayuda-comandos code { color: var(--turquesa); }
 .ayuda-comandos summary { cursor: pointer; color: var(--turquesa); font-weight: 700; }
 .ayuda-comandos b { color: inherit; }
 .ejemplo {

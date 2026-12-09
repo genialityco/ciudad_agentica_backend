@@ -171,6 +171,9 @@ PROMPT_TAREA = ChatPromptTemplate.from_messages([
      "en el centro, 3 = orilla Centro a la derecha), un lado (izquierda, centro, derecha) y una altura "
      "(sobre el puente, colgando bajo el puente, en el suelo). Si no lo dice, deja esos campos vacíos.\n"
      "Si pide mover su figura a otro lugar usa accion=mover; si pide quitarla, accion=quitar.\n"
+     "Las figuras se pueden construir EN EQUIPO: cada obra tiene un código como CORAL-42. Si tu dueño pide "
+     "unirte o ayudar a otro agente con su obra, usa accion=unirse y pon en objetivo_equipo el código o el nombre "
+     "de ese agente; si pide dejar de ayudar o salir del equipo, accion=salir. No inventes códigos.\n"
      "Tu figura actual: {figura_actual}."),
     ("human", "Tu rol actual es {rol}. Tarea de tu dueño: <<<{texto}>>>"),
 ])
@@ -179,24 +182,35 @@ FRASES_ROL = {"puente": "¡Voy al puente! Hay que unir las orillas.", "torres": 
               "libre": "Ayudo donde haga falta."}
 
 
-def _resultado(rol: str, reply: str, figure: str = "", lugar: Optional[figuras.Lugar] = None) -> dict[str, Any]:
+def _resultado(rol: str, reply: str, figure: str = "", lugar: Optional[figuras.Lugar] = None,
+               accion: str = "ninguna", objetivo: str = "") -> dict[str, Any]:
+    """
+    accion: ninguna | construir | mover | quitar | unirse | salir.
+    Las obras en equipo (unirse, salir, códigos) las resuelve main.py, que tiene la base de datos.
+    """
     lugar = lugar or figuras.Lugar()
+    con_figura = bool(figure) and figure != "-"
     return {"role": rol, "reply": _recortar(reply, 140), "figure": figure,
-            "place": lugar.place() if figure and figure != "-" else "",
-            "lugar_texto": lugar.texto() if figure and figure != "-" else ""}
+            "place": lugar.place() if con_figura else "",
+            "lugar_texto": lugar.texto() if con_figura else "",
+            "accion": accion, "objetivo": objetivo}
 
 
-def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lugar, reply: str) -> dict[str, Any]:
-    """Arma el resultado de construir / mover / quitar. reply vacío = frase automática."""
+def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lugar, reply: str,
+            objetivo: str = "") -> dict[str, Any]:
+    """Arma el resultado de construir / mover / quitar / unirse / salir. reply vacío = frase automática."""
     rol = agente["role"]
     actual = agente.get("figure") or ""
+    if accion in ("unirse", "salir"):
+        return _resultado(rol, reply, accion=accion, objetivo=objetivo)
     if accion == "quitar":
         if not actual:
-            return _resultado(rol, reply or "No tengo ninguna figura que quitar.")
-        return _resultado(rol, reply or f"Listo, desarmo mi {figuras.describir_figura(actual, articulo=False)}.", "-")
+            return _resultado(rol, reply or "No tengo ninguna figura que quitar.", accion="quitar")
+        return _resultado(rol, reply or f"Listo, desarmo mi {figuras.describir_figura(actual, articulo=False)}.", "-",
+                          accion="quitar")
     if accion == "mover":
         if not actual:
-            return _resultado(rol, "Todavía no tengo una figura. Pídeme una: /construir casa estación 3")
+            return _resultado(rol, "Todavía no tengo una figura. Pídeme una: /construir casa estación 3", accion="mover")
         figura = actual
     if not figura or not es_apto(figura.lstrip("#")):
         return _resultado(rol, reply or FRASES_ROL.get(rol, FRASES_ROL["libre"]))
@@ -212,17 +226,17 @@ def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lug
         elif donde:
             reply += f" {donde}"
         reply += "!"
-    return _resultado(rol, reply, figura, lugar)
+    return _resultado(rol, reply, figura, lugar, accion=accion)
 
 
 def comando(agente: dict[str, Any], texto: str) -> dict[str, Any]:
-    """Comandos exactos (/construir, /mover, /quitar, /ayuda): no pasan por la IA."""
+    """Comandos exactos (/construir, /mover, /quitar, /unirme, /salir, /ayuda): no pasan por la IA."""
     c = figuras.parsear_comando(texto)
     if c.error:
         return _resultado(agente["role"], c.error)
     if c.accion == "ayuda":
         return _resultado(agente["role"], "") | {"reply": figuras.AYUDA, "solo_respuesta": True}
-    return _accion(agente, c.accion, c.figura, c.lugar or figuras.Lugar(), "")
+    return _accion(agente, c.accion, c.figura, c.lugar or figuras.Lugar(), "", c.objetivo)
 
 
 async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any]:
@@ -234,6 +248,7 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
         "figura_actual": figuras.describir_figura(actual) if actual else "ninguna",
     })
     lugar_reglas = figuras.lugar_por_palabras(texto)
+    codigo = figuras.buscar_codigo(texto)
 
     if r is None or not r.apto_para_pantalla or not es_apto(texto, r.respuesta):
         # Sin IA (o respuesta no apta): reglas simples.
@@ -242,6 +257,11 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
         rol = _rol_por_palabras(texto)
         agente = {**agente, "role": rol if rol != "libre" else agente["role"]}
         t = figuras.sin_tildes(texto).lower()
+        if re.search(r"\b(?:sal\w*\s+del?\s+(?:equipo|obra)|deja\w*\s+de\s+ayudar)\b", t):
+            return _accion(agente, "salir", "", lugar_reglas, "")
+        m = re.search(r"\b(?:une\w*|unir\w*|ayuda\w*)\s+(?:a\s+|al\s+|con\s+)?(?:la\s+obra\s+(?:de\s+)?)?([\w-]+)", t)
+        if codigo or (m and re.search(r"\b(?:une\w*|unir\w*)\b", t)):
+            return _accion(agente, "unirse", "", lugar_reglas, "", codigo or (m.group(1) if m else ""))
         if re.search(r"\b(?:quita\w*|deshaz\w*|borra\w*|desarma\w*)\b", t):
             return _accion(agente, "quitar", "", lugar_reglas, "")
         figura = figuras.figura_por_palabras(texto)
@@ -255,7 +275,9 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
     elif lugar_reglas.porcentaje is not None:
         lugar.porcentaje = lugar_reglas.porcentaje
     agente = {**agente, "role": r.rol}
-    if r.accion in ("mover", "quitar"):
+    if r.accion == "unirse":
+        return _accion(agente, "unirse", "", lugar, r.respuesta, codigo or r.objetivo_equipo.strip())
+    if r.accion in ("mover", "quitar", "salir"):
         return _accion(agente, r.accion, "", lugar, r.respuesta)
     if r.accion == "construir":
         figura = figuras.figura_unity(r.estructura, r.texto)

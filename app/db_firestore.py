@@ -103,6 +103,36 @@ def set_role(agent_id: str, role: str, figure: Optional[str] = None, place: str 
     _col("agents").document(agent_id).update(data)
 
 
+def set_agent_obra(agent_id: str, code: str, owner_id: str) -> None:
+    """A qué obra pertenece el agente ("" = ninguna) y quién es su dueño."""
+    _col("agents").document(agent_id).update({"obra": code, "obra_owner": owner_id if code else ""})
+
+
+# ───────────── Obras en equipo ─────────────
+
+def create_obra(o: dict[str, Any]) -> None:
+    data = {**o, "members": list(o.get("members", [])), "active": True, "created_at": now(), "ts": time.time()}
+    _col("obras").document(o["code"]).set(data)
+
+
+def get_obra(code: str) -> Optional[dict[str, Any]]:
+    if not code or "/" in code:
+        return None
+    return _doc(_col("obras").document(code).get())
+
+
+def update_obra(code: str, fields: dict[str, Any]) -> None:
+    _col("obras").document(code).update(fields)
+
+
+def add_obra_member(code: str, agent_id: str) -> None:
+    _col("obras").document(code).update({"members": firestore.ArrayUnion([agent_id])})
+
+
+def remove_obra_member(code: str, agent_id: str) -> None:
+    _col("obras").document(code).update({"members": firestore.ArrayRemove([agent_id])})
+
+
 def set_blocks(agent_id: str, blocks: int) -> None:
     set_blocks_many({agent_id: blocks})
 
