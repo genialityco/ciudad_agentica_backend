@@ -27,7 +27,9 @@
       <div><b id="minado">0</b><span>bloques minados</span></div>
       <div><b id="bloques">0</b><span>bloques colocados</span></div>
       <div><b id="cristales">0</b><span>cristales hallados</span></div>
+      <div><b id="figuras">0</b><span>figuras terminadas</span></div>
     </div>
+    <div class="demanda" id="demanda" hidden></div>
     <p class="sub" style="margin:12px 0 10px" id="cristalesOrilla"></p>
     <button type="button" class="secundario" id="cambiarOficio">⛏ Mandarlo a la mina</button>
   </div>
@@ -97,8 +99,10 @@
       <button type="button" class="ejemplo">/minar</button>
       <button type="button" class="ejemplo">/construir</button>
     </p>
-    <p><b>Niveles:</b> cada bloque minado, cristal hallado o bloque colocado da experiencia. Con cada nivel tu
-      minero pica más rápido y encuentra más cristales. Tu agente sigue trabajando aunque cierres esta página.</p>
+    <p><b>Niveles:</b> cada bloque minado, cristal hallado, bloque colocado o figura terminada da experiencia. Con cada
+      nivel tu minero pica más rápido y encuentra más cristales. Tu agente sigue trabajando aunque cierres esta página;
+      si la estación está llena, lo que mina se guarda en la reserva de la mina.</p>
+    <p><b>Lo que necesita tu orilla:</b> cuando faltan mineros o constructores, ese oficio da +50 % de experiencia.</p>
     <p><b>Metas:</b> todos los bloques que sacan los mineros cuentan para las metas de la ciudad; al cumplir una,
       cada orilla recibe cristales de regalo.</p>
   </details>
@@ -167,6 +171,17 @@
     document.getElementById("minado").textContent = a.minado;
     document.getElementById("bloques").textContent = a.bloques;
     document.getElementById("cristales").textContent = a.cristales;
+    document.getElementById("figuras").textContent = a.figuras;
+
+    // Lo que necesita su orilla: ese oficio da más experiencia por un rato.
+    const demanda = document.getElementById("demanda");
+    demanda.hidden = !a.demanda;
+    if (a.demanda) {
+      const plural = a.demanda === "minero" ? "mineros" : "constructores";
+      demanda.textContent = a.demanda === a.oficio
+        ? "Tu orilla necesita " + plural + ": ¡justo lo que hace tu agente! Gana +" + a.bono_demanda + " % de experiencia."
+        : "Tu orilla necesita " + plural + ": si cambias de oficio, tu agente gana +" + a.bono_demanda + " % de experiencia.";
+    }
     document.getElementById("cristalesOrilla").textContent =
       "Tu orilla tiene " + a.cristales_orilla + " cristales de color · pintar una figura cuesta " + a.costo_color + ".";
     const boton = document.getElementById("cambiarOficio");

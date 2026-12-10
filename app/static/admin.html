@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Administración · Ciudad Agéntica</title>
+  <link rel="stylesheet" href="/static/estilo.css">
+  <style>
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .cifra { font-size: 1.6rem; font-weight: 800; color: var(--naranja); }
+    .campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 18px; }
+    .campo label { margin: 12px 0 4px; }
+    .campo input { width: 100%; }
+    .campo small { display: block; color: var(--suave); font-size: 0.8rem; margin-top: 4px; }
+    .campo.cambiado label::after { content: " · cambiado"; color: #ffd86b; font-weight: 400; font-size: 0.8rem; }
+    .campo.editado input { outline: 2px solid #ffd86b; }
+    input[type=number] { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #1d5a6b;
+      background: rgba(3, 30, 44, 0.8); color: var(--texto); font: inherit; }
+    details.grupo { margin-top: 14px; }
+    details.grupo > summary { cursor: pointer; font-weight: 700; color: var(--turquesa); font-size: 1.05rem; padding: 6px 0; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 4px; vertical-align: top; }
+    td input { width: 100%; }
+    .barra-acciones { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 12px 0;
+      background: linear-gradient(transparent, #031521 30%); }
+    .barra-acciones button { flex: 1; }
+    .ok { color: #7dffb0; min-height: 1.2em; margin-top: 8px; }
+    .peq { width: auto; padding: 8px 14px; font-size: 0.9rem; }
+    .fila-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+<main class="ancho">
+  <h1>Administración de Ciudad Coral</h1>
+
+  <section id="entrar">
+    <p class="sub">Escribe el token de administración (variable <code>ADMIN_TOKEN</code> del servidor).
+      Se guarda solo en esta pestaña.</p>
+    <form id="formEntrar">
+      <input type="password" id="token" autocomplete="current-password" placeholder="Token de administración">
+      <button type="submit">Entrar</button>
+      <div class="error" id="errorEntrar" role="alert"></div>
+    </form>
+  </section>
+
+  <section id="panel" hidden>
+    <p class="sub">Los cambios se aplican al instante, sin redesplegar. Lo de la pared llega a Unity en un par de
+      segundos. <a href="#" id="salir" style="color:var(--turquesa)">Salir</a></p>
+
+    <h2>Ahora mismo</h2>
+    <div class="grid" id="resumen"></div>
+
+    <div id="grupos"></div>
+
+    <details class="grupo" open>
+      <summary>Metas de la ciudad <span id="metasCambiadas" class="sub"></span></summary>
+      <p class="sub" style="margin:6px 0">Bloques minados en total por las dos orillas. Al cumplir una, cada orilla
+        recibe los cristales del premio. Se ordenan solas por objetivo.</p>
+      <table>
+        <thead><tr><td>Texto</td><td style="width:120px">Bloques</td><td style="width:100px">Cristales</td><td style="width:44px"></td></tr></thead>
+        <tbody id="metas"></tbody>
+      </table>
+      <button type="button" class="secundario peq" id="agregarMeta">+ Agregar meta</button>
+    </details>
+
+    <h2>Herramientas</h2>
+    <div class="fila-botones">
+      <button type="button" class="secundario peq" id="verMetricas">Descargar métricas (JSON)</button>
+      <button type="button" class="secundario peq" id="verContactos">Descargar contactos autorizados (CSV)</button>
+      <button type="button" class="secundario peq" id="consejo">Reunir el consejo ahora</button>
+    </div>
+
+    <div class="barra-acciones">
+      <button type="button" id="guardar">Guardar cambios</button>
+      <button type="button" class="secundario" id="restablecer">Restablecer todo</button>
+    </div>
+    <div class="error" id="error" role="alert"></div>
+    <div class="ok" id="ok"></div>
+  </section>
+</main>
+
+<script>
+  let token = sessionStorage.getItem("admin_token") || "";
+  let datos = null;
+
+  async function admin(url, opciones = {}) {
+    const r = await fetch(url, { ...opciones, headers: { "Content-Type": "application/json", "X-Admin-Token": token } });
+    if (r.status === 401) { salir(); throw new Error("Token inválido o panel desactivado."); }
+    if (!r.ok) {
+      let msg = "Algo falló (" + r.status + ").";
+      try { const d = await r.json(); if (typeof d.detail === "string") msg = d.detail; } catch (_) {}
+      throw new Error(msg);
+    }
+    return r;
+  }
+
+  function salir() {
+    sessionStorage.removeItem("admin_token"); token = "";
+    document.getElementById("panel").hidden = true;
+    document.getElementById("entrar").hidden = false;
+  }
+
+  async function cargar() {
+    try {
+      datos = await (await admin("/api/admin/ajustes")).json();
+      sessionStorage.setItem("admin_token", token);
+      document.getElementById("entrar").hidden = true;
+      document.getElementById("panel").hidden = false;
+      pintar();
+    } catch (e) {
+      document.getElementById("errorEntrar").textContent = e.message;
+    }
+  }
+
+  const fmt = (v) => Array.isArray(v) ? v.join(", ") : String(v);
+  const el = (tag, props = {}, ...hijos) => { const e = Object.assign(document.createElement(tag), props); hijos.forEach((h) => e.append(h)); return e; };
+
+  function tarjeta(titulo, cifra, detalle = "") {
+    return el("div", { className: "tarjeta" }, el("div", { className: "sub", style: "margin:0", textContent: titulo }),
+      el("div", { className: "cifra", textContent: cifra }), el("div", { className: "sub", style: "margin:0;font-size:0.85rem", textContent: detalle }));
+  }
+
+  function pintarResumen() {
+    const r = datos.resumen, o = r.oficios, eco = r.economia, u = r.unity || {};
+    const h = eco.orillas.hotel, c = eco.orillas.centro;
+    const caja = document.getElementById("resumen");
+    caja.replaceChildren(
+      tarjeta("Mineros / constructores Hotel", o.hotel.minero + " / " + o.hotel.constructor, "En la pared minando: " + h.mineros),
+      tarjeta("Mineros / constructores Centro", o.centro.minero + " / " + o.centro.constructor, "En la pared minando: " + c.mineros),
+      tarjeta("Cristales Hotel · Centro", h.cristales + " · " + c.cristales, "Reserva de las minas: " + h.reserva + " · " + c.reserva),
+      tarjeta("Bloques minados", eco.minado_total, eco.meta ? "Meta: " + eco.meta.progreso + " / " + eco.meta.objetivo : "Todas las metas cumplidas"),
+      tarjeta("Pared", eco.mina_activa ? "Conectada" : "Sin conexión", "Agentes en pantalla: " + (u.agents_total || 0) + " · Puente " + Math.round((u.bridge_progress || 0) * 100) + "%"),
+      tarjeta("Servidor", r.db === "firestore" ? "Firestore" : "SQLite", r.ia ? "IA: Gemini" : "IA: reglas (sin clave)"),
+    );
+  }
+
+  function pintar() {
+    pintarResumen();
+    const cont = document.getElementById("grupos");
+    cont.replaceChildren();
+    for (const g of datos.grupos) {
+      const campos = el("div", { className: "campos" });
+      for (const f of g.campos) {
+        const input = el("input", {
+          id: "f-" + f.clave, value: fmt(f.valor),
+          type: f.tipo === "niveles" ? "text" : "number",
+        });
+        if (f.tipo !== "niveles") { input.min = f.min; input.max = f.max; input.step = f.tipo === "int" ? 1 : "any"; }
+        input.dataset.clave = f.clave;
+        input.dataset.original = fmt(f.valor);
+        input.addEventListener("input", () => input.parentElement.classList.toggle("editado", input.value.trim() !== input.dataset.original));
+        const caja = el("div", { className: "campo" + (f.cambiado ? " cambiado" : "") },
+          el("label", { htmlFor: input.id, textContent: f.etiqueta }), input,
+          el("small", { textContent: (f.ayuda ? f.ayuda + " " : "") + "De fábrica: " + fmt(f.fabrica) + "." }));
+        campos.append(caja);
+      }
+      cont.append(el("details", { className: "grupo", open: true }, el("summary", { textContent: g.titulo }), campos));
+    }
+    pintarMetas(datos.metas);
+    document.getElementById("metasCambiadas").textContent = datos.metas_cambiadas ? "· cambiadas" : "";
+  }
+
+  function filaMeta(m = {}) {
+    const tr = el("tr");
+    tr.dataset.id = m.id || "";
+    const celda = (props) => { const td = el("td"); td.append(el("input", props)); return td; };
+    tr.append(
+      celda({ type: "text", value: m.texto || "", maxLength: 120, placeholder: "Ej.: 500 bloques: se encienden los faros" }),
+      celda({ type: "number", value: m.objetivo ?? "", min: 1, step: 1 }),
+      celda({ type: "number", value: m.recompensa_cristales ?? 0, min: 0, step: 1 }),
+    );
+    const quitar = el("button", { type: "button", className: "secundario peq", textContent: "✕", title: "Quitar meta" });
+    quitar.addEventListener("click", () => tr.remove());
+    const td = el("td"); td.append(quitar); tr.append(td);
+    return tr;
+  }
+
+  function pintarMetas(metas) {
+    document.getElementById("metas").replaceChildren(...metas.map(filaMeta));
+  }
+
+  function leerMetas() {
+    return [...document.querySelectorAll("#metas tr")].map((tr) => {
+      const [t, o, p] = tr.querySelectorAll("input");
+      return { id: tr.dataset.id, texto: t.value.trim(), objetivo: Number(o.value), recompensa_cristales: Number(p.value) };
+    });
+  }
+
+  function mostrar(r, mensaje) {
+    datos = r; pintar();
+    document.getElementById("error").textContent = "";
+    document.getElementById("ok").textContent = mensaje;
+    setTimeout(() => { document.getElementById("ok").textContent = ""; }, 5000);
+  }
+
+  document.getElementById("formEntrar").addEventListener("submit", (e) => {
+    e.preventDefault();
+    token = document.getElementById("token").value.trim();
+    document.getElementById("errorEntrar").textContent = "";
+    if (token) cargar();
+  });
+  document.getElementById("salir").addEventListener("click", (e) => { e.preventDefault(); salir(); });
+  document.getElementById("agregarMeta").addEventListener("click", () => document.getElementById("metas").append(filaMeta()));
+
+  document.getElementById("guardar").addEventListener("click", async () => {
+    const valores = {};
+    document.querySelectorAll("#grupos input").forEach((i) => {
+      if (i.value.trim() !== i.dataset.original) valores[i.dataset.clave] = i.value.trim();
+    });
+    const metas = leerMetas();
+    const metasCambiaron = JSON.stringify(metas.map(({ id, ...m }) => m)) !==
+      JSON.stringify(datos.metas.map(({ id, ...m }) => m));
+    if (!Object.keys(valores).length && !metasCambiaron) { mostrar(datos, "No hay cambios."); return; }
+    try {
+      const r = await (await admin("/api/admin/ajustes", { method: "PUT", body: JSON.stringify({ valores, metas: metasCambiaron ? metas : null }) })).json();
+      mostrar(r, r.cambiaron.length ? "Guardado: " + r.cambiaron.length + " cambio(s)." : "No hubo cambios.");
+    } catch (e) { document.getElementById("error").textContent = e.message; }
+  });
+
+  document.getElementById("restablecer").addEventListener("click", async () => {
+    if (!confirm("¿Volver todos los parámetros y metas a los valores de fábrica (economia.json)?")) return;
+    try {
+      const r = await (await admin("/api/admin/ajustes/restablecer", { method: "POST" })).json();
+      mostrar(r, "Todo volvió a los valores de fábrica.");
+    } catch (e) { document.getElementById("error").textContent = e.message; }
+  });
+
+  async function descargar(url, nombre) {
+    try {
+      const blob = await (await admin(url)).blob();
+      const a = el("a", { href: URL.createObjectURL(blob), download: nombre });
+      document.body.append(a); a.click(); a.remove();
+    } catch (e) { document.getElementById("error").textContent = e.message; }
+  }
+  document.getElementById("verMetricas").addEventListener("click", () => descargar("/api/admin/metricas", "metricas_ciudad.json"));
+  document.getElementById("verContactos").addEventListener("click", () => descargar("/api/admin/contactos.csv", "contactos_autorizados.csv"));
+  document.getElementById("consejo").addEventListener("click", async () => {
+    try {
+      const d = await (await admin("/api/admin/consejo", { method: "POST" })).json();
+      mostrar(datos, "Consejo: " + (d.bitacora || []).join(" "));
+    } catch (e) { document.getElementById("error").textContent = e.message; }
+  });
+
+  if (token) cargar();
+  setInterval(async () => {   // el resumen se refresca solo; los campos no se tocan mientras se editan
+    if (!token || document.getElementById("panel").hidden) return;
+    try { datos.resumen = (await (await admin("/api/admin/ajustes")).json()).resumen; pintarResumen(); } catch (_) {}
+  }, 10000);
+</script>
+</body>
+</html>

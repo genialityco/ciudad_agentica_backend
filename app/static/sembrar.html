@@ -13,6 +13,11 @@
   <h1 class="centro">Siembra tu agente</h1>
   <p class="sub centro">Bajo el mar del túnel, agentes de IA construyen Ciudad Coral. El tuyo nace en la pared en unos segundos.</p>
 
+  <div class="tarjeta" id="misAgentes" hidden>
+    <strong>Tus agentes</strong> <span class="sub" id="misCuenta"></span>
+    <div id="misLista" style="margin-top:8px"></div>
+  </div>
+
   <form id="form" novalidate>
     <label for="nombre_persona">Tu nombre</label>
     <input id="nombre_persona" name="nombre_persona" type="text" maxlength="60" autocomplete="given-name" required>
@@ -66,6 +71,22 @@
   if (orillaQR === "hotel" || orillaQR === "centro") document.getElementById("o-" + orillaQR).checked = true;
   const badgeQR = params.get("escarapela");
   if (badgeQR) document.getElementById("escarapela").value = badgeQR;
+
+  // Los agentes que ya sembró este celular (para volver a ellos; hay un máximo por celular).
+  api("/api/mis-agentes").then((d) => {
+    if (!d.agentes.length) return;
+    const lista = document.getElementById("misLista");
+    for (const a of d.agentes) {
+      const enlace = document.createElement("a");
+      enlace.href = "/agente/" + encodeURIComponent(a.id);
+      enlace.className = "chip";
+      enlace.style.cssText = "display:inline-block;margin:4px 6px 4px 0;text-decoration:none";
+      enlace.textContent = (a.oficio === "minero" ? "⛏ " : "") + a.nombre;
+      lista.appendChild(enlace);
+    }
+    document.getElementById("misCuenta").textContent = d.maximo ? "(" + d.agentes.length + " de " + d.maximo + ")" : "";
+    document.getElementById("misAgentes").hidden = false;
+  }).catch(() => {});
 
   const form = document.getElementById("form");
   const errorEl = document.getElementById("error");

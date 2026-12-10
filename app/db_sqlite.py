@@ -82,9 +82,12 @@ def init() -> None:
         if col not in cols:
             _conn.execute(f"ALTER TABLE agents ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     for col, tipo in (("oficio", "TEXT NOT NULL DEFAULT ''"), ("minado", "INTEGER NOT NULL DEFAULT 0"),
-                      ("cristales", "INTEGER NOT NULL DEFAULT 0")):   # economía
+                      ("cristales", "INTEGER NOT NULL DEFAULT 0"), ("figuras", "INTEGER NOT NULL DEFAULT 0"),
+                      ("xp_bono", "INTEGER NOT NULL DEFAULT 0"),    # economía
+                      ("device", "TEXT NOT NULL DEFAULT ''")):       # celular que lo sembró
         if col not in cols:
             _conn.execute(f"ALTER TABLE agents ADD COLUMN {col} {tipo}")
+    _conn.execute("CREATE INDEX IF NOT EXISTS agents_device ON agents(device)")
     _conn.commit()
 
 
@@ -114,10 +117,10 @@ def _one(sql: str, args: tuple = ()) -> Optional[dict[str, Any]]:
 def insert_agent(a: dict[str, Any]) -> None:
     _exec(
         """INSERT INTO agents (id, created_at, team, agent_name, owner_name, contact, consent, badge,
-                               instruction, role, color, personality, greeting, oficio)
+                               instruction, role, color, personality, greeting, oficio, device)
            VALUES (:id, :created_at, :team, :agent_name, :owner_name, :contact, :consent, :badge,
-                   :instruction, :role, :color, :personality, :greeting, :oficio)""",
-        {"oficio": "", **a},  # type: ignore[arg-type]
+                   :instruction, :role, :color, :personality, :greeting, :oficio, :device)""",
+        {"oficio": "", "device": "", **a},  # type: ignore[arg-type]
     )
 
 
@@ -127,6 +130,13 @@ def get_agent(agent_id: str) -> Optional[dict[str, Any]]:
 
 def agent_by_badge(badge: str) -> Optional[dict[str, Any]]:
     return _one("SELECT * FROM agents WHERE badge = ? ORDER BY created_at DESC LIMIT 1", (badge,))
+
+
+def agents_by_device(device: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Agentes sembrados desde un mismo celular (cookie del navegador)."""
+    if not device:
+        return []
+    return _all("SELECT * FROM agents WHERE device = ? ORDER BY created_at LIMIT ?", (device, limit))
 
 
 def recent_agents(limit: int = 30) -> list[dict[str, Any]]:
@@ -220,8 +230,8 @@ def set_blocks_many(blocks: dict[str, int]) -> None:
 
 
 def update_agents_many(changes: dict[str, dict[str, Any]]) -> None:
-    """Campos de la economía (oficio, minado, cristales) de varios agentes."""
-    allowed = ("oficio", "minado", "cristales")
+    """Campos de la economía (oficio, minado, cristales, figuras, xp_bono) de varios agentes."""
+    allowed = ("oficio", "minado", "cristales", "figuras", "xp_bono")
     assert _conn is not None
     with _lock:
         for agent_id, fields in changes.items():

@@ -81,6 +81,14 @@ def agent_by_badge(badge: str) -> Optional[dict[str, Any]]:
     return max(docs, key=lambda d: d.get("ts", 0)) if docs else None
 
 
+def agents_by_device(device: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Agentes sembrados desde un mismo celular (cookie del navegador)."""
+    if not device:
+        return []
+    q = _col("agents").where(filter=FieldFilter("device", "==", device)).limit(limit)
+    return sorted((d.to_dict() for d in q.stream()), key=lambda d: d.get("ts", 0))
+
+
 def recent_agents(limit: int = 30) -> list[dict[str, Any]]:
     q = _col("agents").order_by("ts", direction=firestore.Query.DESCENDING).limit(limit)
     return [d.to_dict() for d in q.stream()]
@@ -151,11 +159,11 @@ def set_blocks_many(blocks: dict[str, int]) -> None:
     _blocks_cache.update(changed)
 
 
-ECON_FIELDS = {"oficio", "minado", "cristales"}
+ECON_FIELDS = {"oficio", "minado", "cristales", "figuras", "xp_bono"}
 
 
 def update_agents_many(changes: dict[str, dict[str, Any]]) -> None:
-    """Campos de la economía (oficio, minado, cristales) de varios agentes, en lotes."""
+    """Campos de la economía (oficio, minado, cristales, figuras, xp_bono) de varios agentes, en lotes."""
     items = [(k, {f: v for f, v in d.items() if f in ECON_FIELDS}) for k, d in changes.items()
              if k and "/" not in k]
     items = [(k, d) for k, d in items if d]

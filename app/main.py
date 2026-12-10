@@ -25,7 +25,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import db, economia, eventos, figuras, ia
+from . import ajustes, db, economia, eventos, figuras, ia
 from .config import settings
 from .schemas import AgentOut, EnergiaIn, EstadoCiudad, SembrarIn, TareaIn, TareaOut
 
@@ -45,7 +45,7 @@ async def council_loop() -> None:
             await run_council()
         except Exception:  # noqa: BLE001
             log.exception("Error en el consejo")
-        await asyncio.sleep(max(10.0, settings.council_interval))
+        await asyncio.sleep(max(10.0, float(ajustes.valor("consejo_cada_segundos"))))
 
 
 async def run_council() -> dict:
@@ -95,6 +95,7 @@ async def economia_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await run(db.init)
+    await run(ajustes.cargar)      # lo guardado en el panel /admin, por encima de economia.json
     await run(economia.cargar)
     destino = f"Firestore ({settings.firestore_root})" if db.BACKEND == "firestore" else f"SQLite ({settings.db_path})"
     log.info("Base de datos: %s", destino)
@@ -139,8 +140,48 @@ def check_unity(token: Optional[str]) -> None:
 
 
 def check_admin(token: str) -> None:
-    if not settings.admin_token or not secrets.compare_digest(token, settings.admin_token):
+    if not settings.admin_token:
+        raise HTTPException(401, "El panel está desactivado: define ADMIN_TOKEN en el servidor.")
+    if not secrets.compare_digest(token or "", settings.admin_token):
         raise HTTPException(401, "Token inválido")
+
+
+def admin_token(request: Request, token: str = "") -> str:
+    """El token de administración llega en la cabecera X-Admin-Token (panel) o en ?token= (enlaces)."""
+    return request.headers.get("x-admin-token") or token
+
+
+# ───────────── Celulares: identificación y límites ─────────────
+# Cada navegador recibe una cookie con un código al azar la primera vez que siembra: así se cuentan los
+# agentes y mineros de cada celular. No es infalible (modo incógnito, borrar datos), pero frena el abuso
+# casual sin pedir datos personales.
+
+COOKIE_DISPOSITIVO = "ca_dispositivo"
+
+
+def dispositivo(request: Request) -> str:
+    d = request.cookies.get(COOKIE_DISPOSITIVO, "")
+    return d if 8 <= len(d) <= 40 and d.replace("-", "").replace("_", "").isalnum() else ""
+
+
+def poner_cookie_dispositivo(request: Request, response: Response, d: str) -> None:
+    https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    response.set_cookie(COOKIE_DISPOSITIVO, d, max_age=30 * 24 * 3600, httponly=True, samesite="lax", secure=https)
+
+
+async def puede_minar(row: dict[str, Any]) -> str:
+    """'' si el agente puede volverse minero; si no, el motivo (límite por celular o por orilla)."""
+    tope_orilla = int(ajustes.valor("max_mineros_por_orilla"))
+    if tope_orilla and economia.mineros_en_orilla(row["team"], excepto=row.get("id", "")) >= tope_orilla:
+        return (f"La mina de la orilla {row['team'].capitalize()} está completa "
+                f"({tope_orilla} {'minero' if tope_orilla == 1 else 'mineros'}). ¡Sigo construyendo!")
+    tope_cel = int(ajustes.valor("max_mineros_por_dispositivo"))
+    if tope_cel and row.get("device"):
+        propios = await run(db.agents_by_device, row["device"], 60)
+        mineros = sum(1 for a in propios if a["id"] != row.get("id") and economia.es_minero(a["id"], a))
+        if mineros >= tope_cel:
+            return f"Tu celular ya tiene {mineros} {'minero' if mineros == 1 else 'mineros'} (máximo {tope_cel}). ¡Sigo construyendo!"
+    return ""
 
 
 def agent_out(r: dict[str, Any]) -> AgentOut:
@@ -191,9 +232,9 @@ def page_qr():
 # ───────────── API web ─────────────
 
 @app.post("/api/agents", response_model=AgentOut)
-async def sembrar(body: SembrarIn, request: Request):
+async def sembrar(body: SembrarIn, request: Request, response: Response):
     """Se llama cuando alguien escanea el QR y siembra su agente."""
-    rate_limit(request, "sembrar", 6, 600)
+    rate_limit(request, "sembrar", int(ajustes.valor("sembrados_por_ip")), 600)
     if body.contacto and not body.acepta_datos:
         raise HTTPException(400, "Para guardar tu contacto necesitamos tu autorización.")
 
@@ -202,8 +243,25 @@ async def sembrar(body: SembrarIn, request: Request):
         c = await run(db.count_by_team)
         orilla = "hotel" if c["hotel"] <= c["centro"] else "centro"
 
+    # Límite de agentes por celular (cookie). Sin cookie es su primer agente: se le da una.
+    disp = dispositivo(request)
+    tope = int(ajustes.valor("max_agentes_por_dispositivo"))
+    if disp and tope:
+        propios = await run(db.agents_by_device, disp, tope + 1)
+        if len(propios) >= tope:
+            raise HTTPException(400, f"Este celular ya sembró {len(propios)} {'agente' if len(propios) == 1 else 'agentes'} "
+                                     f"(máximo {tope}). Puedes seguir dándoles tareas: están en «Tus agentes».")
+    disp = disp or secrets.token_urlsafe(12)
+    poner_cookie_dispositivo(request, response, disp)
+
     agent_id = secrets.token_hex(4)
     oficio = economia.elegir_oficio(orilla, body.oficio)
+    if oficio == "minero":
+        motivo = await puede_minar({"id": agent_id, "team": orilla, "device": disp})
+        if motivo and body.oficio == "minero":
+            raise HTTPException(400, motivo.replace(" ¡Sigo construyendo!", " Elige constructor."))
+        if motivo:
+            oficio = "constructor"
     perfil = await ia.crear_perfil(orilla, body.nombre_agente.strip(), body.aporte.strip(), agent_id)
 
     agente = {
@@ -213,7 +271,7 @@ async def sembrar(body: SembrarIn, request: Request):
         "badge": body.escarapela.strip().upper(), "instruction": body.aporte.strip(),
         "role": perfil["role"], "color": perfil["color"],
         "personality": perfil["personality"], "greeting": perfil["greeting"], "blocks": 0,
-        "oficio": oficio,
+        "oficio": oficio, "device": disp,
     }
     await run(db.insert_agent, agente)
     economia.nuevo_agente(agente)
@@ -222,6 +280,16 @@ async def sembrar(body: SembrarIn, request: Request):
     como = " como minero" if oficio == "minero" else ""
     await run(db.log, "nacimiento", f"Nace {perfil['agent_name']} en la orilla {orilla.capitalize()}{como}: «{perfil['greeting']}»")
     return agent_out(agente)
+
+
+@app.get("/api/mis-agentes")
+async def mis_agentes(request: Request):
+    """Los agentes que sembró este celular (por su cookie), para volver a ellos."""
+    disp = dispositivo(request)
+    filas = await run(db.agents_by_device, disp, 60) if disp else []
+    return {"agentes": [{"id": r["id"], "nombre": r["agent_name"], "orilla": r["team"], "color": r["color"],
+                         "oficio": economia.oficio(r)} for r in filas],
+            "maximo": int(ajustes.valor("max_agentes_por_dispositivo"))}
 
 
 @app.get("/api/agents/{agent_id}", response_model=AgentOut)
@@ -336,7 +404,7 @@ async def _salir(r: dict[str, Any], res: dict[str, Any], mi_obra: Optional[dict[
 
 @app.post("/api/agents/{agent_id}/tarea", response_model=TareaOut)
 async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
-    rate_limit(request, "tarea", 10, 300)
+    rate_limit(request, "tarea", int(ajustes.valor("tareas_por_ip")), 300)
     r = await run(db.get_agent, agent_id)
     if not r:
         raise HTTPException(404, "Ese agente no existe")
@@ -384,6 +452,11 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
             fig, reply, res = _cobrar_color(r, accion, fig, reply, res)
 
         # Cambio de oficio (minar / volver a construir): antes de la figura, para que Unity ya lo tenga.
+        if res.get("oficio") == "minero" and r["oficio"] != "minero":
+            motivo = await puede_minar(r)
+            if motivo:   # límite por celular o por orilla: no cambia de oficio
+                res = {**res, "oficio": ""}
+                reply = motivo
         if res.get("oficio"):
             await _cambiar_oficio(r, res["oficio"])
         if fig and fig != "-":
@@ -502,8 +575,8 @@ def config(request: Request):
 
 
 @app.get("/api/admin/contactos.csv", include_in_schema=False)
-def contactos(token: str = ""):
-    check_admin(token)
+def contactos(request: Request, token: str = ""):
+    check_admin(admin_token(request, token))
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["fecha", "nombre", "contacto", "agente", "orilla"])
@@ -513,9 +586,69 @@ def contactos(token: str = ""):
                     headers={"Content-Disposition": "attachment; filename=contactos_autorizados.csv"})
 
 
+@app.get("/api/admin/metricas", include_in_schema=False)
+def metricas(request: Request, token: str = ""):
+    """Datos para afinar economia.json: por hora y orilla, y minutos hasta cada nivel."""
+    check_admin(admin_token(request, token))
+    return economia.metricas()
+
+
+# ───────────── Panel de administración (/admin) ─────────────
+
+@app.get("/admin", include_in_schema=False)
+def page_admin():
+    return FileResponse(STATIC / "admin.html")
+
+
+def _resumen_admin() -> dict[str, Any]:
+    return {"oficios": economia.conteo_oficios(), "economia": economia.estado(),
+            "unity": db.get_kv("city_state", {}), "ia": settings.ai_enabled, "db": db.BACKEND}
+
+
+@app.get("/api/admin/ajustes", include_in_schema=False)
+def ver_ajustes(request: Request, token: str = ""):
+    rate_limit(request, "admin", 60, 60)
+    check_admin(admin_token(request, token))
+    return {**ajustes.panel(), "resumen": _resumen_admin()}
+
+
+def _avisar_cambios(cambiaron: list[str]) -> None:
+    if set(cambiaron) & ajustes.CLAVES_UNITY:
+        eventos.push("config")   # Unity vuelve a pedir /api/unity/config
+    if cambiaron:
+        log.info("Panel: cambian %s", ", ".join(cambiaron))
+
+
+@app.put("/api/admin/ajustes", include_in_schema=False)
+async def guardar_ajustes(request: Request, token: str = ""):
+    rate_limit(request, "admin", 60, 60)
+    check_admin(admin_token(request, token))
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "JSON inválido") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON inválido")
+    try:
+        cambiaron = await run(ajustes.actualizar, body.get("valores") or {}, body.get("metas"))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    _avisar_cambios(cambiaron)
+    return {"cambiaron": cambiaron, **ajustes.panel(), "resumen": _resumen_admin()}
+
+
+@app.post("/api/admin/ajustes/restablecer", include_in_schema=False)
+async def restablecer_ajustes(request: Request, token: str = ""):
+    rate_limit(request, "admin", 60, 60)
+    check_admin(admin_token(request, token))
+    cambiaron = await run(ajustes.restablecer)
+    _avisar_cambios(cambiaron)
+    return {"cambiaron": cambiaron, **ajustes.panel(), "resumen": _resumen_admin()}
+
+
 @app.post("/api/admin/consejo", include_in_schema=False)
-async def forzar_consejo(token: str = ""):
-    check_admin(token)
+async def forzar_consejo(request: Request, token: str = ""):
+    check_admin(admin_token(request, token))
     return await run_council()
 
 
@@ -545,6 +678,13 @@ def unity_events(after: int = Query(-1), x_unity_token: Optional[str] = Header(d
     return {"boot": eventos.BOOT, "last_id": full[-1]["id"] if full else after, "events": full}
 
 
+@app.get("/api/unity/config")
+def unity_config(x_unity_token: Optional[str] = Header(default=None)):
+    """Parámetros de la pared que se cambian desde el panel /admin."""
+    check_unity(x_unity_token)
+    return ajustes.unity()
+
+
 @app.get("/api/unity/agents")
 def unity_agents(x_unity_token: Optional[str] = Header(default=None)):
     """Agentes sembrados, para que Unity los recree si se reinicia."""
@@ -553,8 +693,11 @@ def unity_agents(x_unity_token: Optional[str] = Header(default=None)):
     return {"agents": [{"agent_id": r["id"], "team": r["team"], "name": r["agent_name"], "role": r["role"],
                         "color": r["color"], "blocks": r.get("blocks", 0), "figure": r.get("figure") or "", "place": r.get("place") or "",
                         "obra": r.get("obra") or "", "obra_owner": r.get("obra_owner") or "",
-                        "job": economia.oficio(r), "level": economia.nivel(r["id"])}
-                       for r in rows]}
+                        "job": economia.oficio(r), "level": economia.nivel(r["id"]),
+                        "figures": economia.perfil(r)["figuras"]}
+                       for r in rows],
+            # Bloques que quedaron en la reserva de cada mina: Unity los vuelve a poner si se reinició.
+            **{f"reserva_{o}": n for o, n in economia.reservas().items()}}
 
 
 @app.post("/api/unity/state")
@@ -566,7 +709,8 @@ def unity_state(body: EstadoCiudad, x_unity_token: Optional[str] = Header(defaul
     db.set_kv("city_state", estado)
     db.set_blocks_many({a.id: a.blocks for a in body.agents})
     economia.reporte_unity([a.id for a in body.agents], {"hotel": body.espacio_hotel, "centro": body.espacio_centro},
-                           {a.id: a.blocks for a in body.agents})
+                           {"hotel": body.reserva_hotel, "centro": body.reserva_centro},
+                           {a.id: a.blocks for a in body.agents}, {a.id: a.figures for a in body.agents})
     if body.bridge_complete and not prev.get("bridge_complete"):
         db.log("hito", "¡El puente se unió! Las dos orillas de Ciudad Coral ya están conectadas.")
     return {"ok": True}

@@ -138,8 +138,10 @@ button.secundario { background: transparent; color: var(--turquesa); border: 1px
 /* Economía: barras de experiencia y de metas, cifras pequeñas */
 .barra { height: 10px; border-radius: 999px; background: #0b3442; overflow: hidden; margin-top: 8px; }
 .barra > div { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--turquesa), var(--naranja)); transition: width 0.6s; }
-.cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; text-align: center; }
+.cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; text-align: center; }
 .cifras b { display: block; font-size: 1.4rem; color: var(--naranja); }
 .cifras span { font-size: 0.8rem; color: var(--suave); }
 .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .nivel { font-weight: 800; font-size: 1.2rem; color: #ffd86b; }
+.demanda { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 216, 107, 0.12);
+  border: 1px solid rgba(255, 216, 107, 0.45); color: #ffe7a3; font-size: 0.92rem; }

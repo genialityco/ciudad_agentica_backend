@@ -46,9 +46,10 @@ guárdala en `credenciales/` (ignorada por git) y nunca la subas ni la compartas
 | `/agente/{id}` | El agente en el celular: saludo, bloques colocados, asignarle tareas |
 | `/estacion?n=1` | PC de cada estación con lector de escarapelas USB (actúa como teclado) |
 | `/bitacora` | Decisiones del consejo de agentes en vivo |
+| `/admin` | **Panel de administración** (pide `ADMIN_TOKEN`): parámetros en vivo, metas, métricas, contactos |
 | `/qr` | Códigos QR para imprimir |
 | `/docs` | Documentación de la API |
-| `/api/admin/contactos.csv?token=...` | Contactos que autorizaron el uso de sus datos |
+| `/api/admin/contactos.csv?token=...` | Contactos que autorizaron el uso de sus datos (también desde `/admin`) |
 
 ## Para el evento
 
@@ -92,6 +93,30 @@ Sin lugar, las letras cuelgan bajo el puente y las estructuras van al suelo de l
 El color viaja a Unity dentro de `place` (`pos|altura|#RRGGBB`), así que se guarda con la figura y la obra sin campos nuevos en la base de datos.
 En Unity, la tecla **F** hace que un agente al azar construya una figura de prueba (a veces con color) y **P** repinta una figura de otro color.
 
+## Panel de administración (`/admin`)
+
+Entra con el `ADMIN_TOKEN` del servidor (si no está definido, el panel queda desactivado). El token se guarda solo
+en esa pestaña del navegador y viaja en la cabecera `X-Admin-Token`. Los cambios se aplican al instante, sin
+redesplegar, y se guardan en la base (`state/ajustes`, solo lo que difiere de fábrica); «Restablecer todo» vuelve
+a `economia.json`.
+
+| Grupo | Qué se configura |
+|---|---|
+| Agentes por celular y por tipo | Agentes por celular (3), mineros por celular (2), tope de mineros por orilla (sin tope), fracción de mineros, siembras y tareas por IP |
+| Mina, cristales, experiencia y niveles, demanda | Todo `economia.json`: velocidad, probabilidad de cristal, costo del color, XP, umbrales de nivel, bono por el oficio que falta |
+| Pared (Unity) | Agentes en pantalla, mineros de la ciudad por mina y su máximo y velocidad, tráfico simulado (0 = apagado) |
+| Consejo | Cada cuánto se reúne (con IA, cada reunión es una consulta a Gemini) |
+| Metas de la ciudad | Texto, bloques y cristales de premio; se pueden agregar y quitar |
+
+Además muestra el estado en vivo (mineros y constructores por orilla, cristales, reservas, pared conectada) y
+descarga las métricas y los contactos autorizados.
+
+**Celulares:** al sembrar, cada navegador recibe una cookie (`ca_dispositivo`, un código al azar, sin datos
+personales) con la que se cuentan sus agentes y mineros. No es infalible (modo incógnito o borrar datos la
+reinician), pero frena el abuso casual sin castigar a quienes comparten el wifi del evento: por eso los límites
+por IP vienen altos. En `/sembrar`, «Tus agentes» lista los que ya sembró ese celular. Unity recibe los
+parámetros de la pared en `GET /api/unity/config` al arrancar y cada vez que llega el evento `config`.
+
 ## Economía: mineros, constructores, niveles y metas
 
 Cada agente tiene un **oficio**: **minero** (va con su pico a la mina de su orilla y saca bloques de energía) o
@@ -102,21 +127,35 @@ Construir una figura o unirse a una obra hace que un minero vuelva a construir.
 **El servidor lleva la cuenta y Unity la anima** (`app/economia.py`):
 
 - Cada segundo avanzan los mineros que Unity tiene en la pared, más rápido según su nivel. Al completar un bloque
-  se manda el evento `mined` y en Unity ese minero lo arranca de la mina; el bloque vuela a la pila de su estación.
-- Solo hay producción si Unity está conectado y avisó que queda espacio en la pila (`espacio_hotel` / `espacio_centro`
-  en `POST /api/unity/state`). Con la pila llena los mineros descansan: nunca se cuentan bloques que no se vieron.
-- A veces un bloque trae un **cristal de color**: va a la reserva de la orilla. **Pintar una figura de un color nuevo
-  cuesta cristales** (`costo_color`); si no alcanzan, `/color` no pinta y `/construir … rojo` la hace sin color.
-  Quitar el color, moverla con el mismo o hacer otra del mismo color es gratis.
-- **Experiencia** = bloques minados, cristales hallados y bloques colocados (no se puede contar dos veces); el
-  **nivel** sale de ella (eventos `level`). El celular muestra oficio, nivel, experiencia, cristales y
-  «mientras no mirabas…».
-- **Metas de la ciudad**: bloques minados en total. Al cumplir una (evento `goal`) cada orilla recibe cristales.
-- Se guarda en la base cada `guardar_cada_segundos` (campos `oficio`, `minado`, `cristales` del agente y
-  `state/economia`), no en cada bloque.
+  se manda el evento `mined` y en Unity ese minero lo arranca de la mina. Si la pila de la estación tiene lugar, el
+  bloque vuela allí; si está llena, va a la **reserva** de la mina (un montón de bloques con el letrero «Reserva N»
+  delante de la roca) y sale a la pila en cuanto hay lugar. El minero de un visitante nunca se queda quieto. Los
+  mineros de la ciudad sí descansan mientras haya reserva. Solo hay producción si Unity está conectado.
+- El primer bloque sale enseguida y el **primer cristal está asegurado** a más tardar en el bloque 6.
+- Los **cristales de color** van a la reserva de la orilla. **Pintar una figura de un color nuevo cuesta cristales**
+  (`costo_color`); si no alcanzan, `/color` no pinta y `/construir … rojo` la hace sin color. Quitar el color,
+  moverla con el mismo o hacer otra del mismo color es gratis.
+- **Experiencia** = bloques minados (10), cristales (15), bloques colocados (15) y figuras terminadas (60 a cada
+  integrante del equipo). El **nivel** sale de ella: rápido al principio (nivel 2 en ~40 s, nivel 3 antes de irse
+  de la pared) y lento después (nivel 4 y 5 para quien vuelve horas más tarde). Los niveles 1–2 no se anuncian en
+  la bitácora.
+- **Demanda de cada orilla:** si faltan mineros (menos de `fraccion_mineros` − margen) o constructores (sobran
+  mineros, o la reserva pasa de `reserva_para_pedir_constructores` con la pila llena), ese oficio da **+50 % de
+  experiencia**, el celular lo pide y «que elija la ciudad» asigna ese oficio. Cambia solo si se mantiene 20 s.
+- **Metas de la ciudad**: bloques minados en total. Al cumplir una (evento `goal`) cada orilla recibe unos pocos
+  cristales (3–5: el color sigue siendo especial).
+- El celular muestra oficio, nivel, experiencia, cifras, cristales, lo que necesita la orilla y «mientras no mirabas…».
+- Se guarda en la base cada `guardar_cada_segundos` (campos `oficio`, `minado`, `cristales`, `figuras`, `xp_bono`
+  del agente; `state/economia` y `state/metricas`), no en cada bloque.
 
-El balance está en `app/economia.json` (velocidades, probabilidad de cristal, costo del color, niveles, metas): se
-puede cambiar sin tocar el código; se lee al arrancar.
+El balance está en `app/economia.json`: se puede cambiar sin tocar el código; se lee al arrancar.
+
+**Afinar con datos reales:** `GET /api/admin/metricas?token=ADMIN_TOKEN` da, por hora y orilla, bloques minados y
+colocados, figuras, mineros y constructores promedio en la pared, % del tiempo con la pila llena y reserva máxima,
+y los minutos de vida que tardan los agentes en llegar a cada nivel. Recomendado: una prueba de una hora con el
+equipo antes del evento y ajustar `niveles`, `segundos_por_bloque` y los `objetivo` de las metas para que la
+primera meta llegue en ~30 min del primer día y la última cerca del cierre del día 3. Si `pila_llena_pct` es alto
+y la reserva crece, faltan constructores (o sobra velocidad de minado).
 
 En Unity hay una mina por orilla (Centro a la derecha, Hotel a la izquierda, en espejo). Mientras ningún visitante
 mina allí, trabajan los **mineros de la ciudad** (sin dueño, color ámbar): cada minero de un visitante releva a uno.

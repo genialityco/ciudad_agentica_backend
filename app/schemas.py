@@ -54,6 +54,9 @@ class AgentOut(BaseModel):
     minado: int = 0                # bloques que sacó de la mina
     cristales: int = 0             # cristales de color que encontró
     cristales_orilla: int = 0      # los que tiene su orilla para pintar figuras
+    figuras: int = 0               # figuras terminadas (sola o en equipo)
+    demanda: str = ""              # oficio que necesita su orilla ("" = equilibrada)
+    bono_demanda: int = 0          # % de experiencia extra en ese oficio
     costo_color: int = 0
     meta: Optional[dict] = None    # meta de la ciudad en curso
 
@@ -128,6 +131,7 @@ class DecisionConsejo(BaseModel):
 class AgenteEstado(BaseModel):
     id: str
     blocks: int = 0
+    figures: int = 0               # figuras terminadas en las que trabajó
 
 
 class EstadoCiudad(BaseModel):
@@ -142,3 +146,6 @@ class EstadoCiudad(BaseModel):
     # Lugar libre en la pila de la estación de cada mina (-1 = Unity no lo informa: la mina no produce).
     espacio_hotel: int = -1
     espacio_centro: int = -1
+    # Bloques guardados en la reserva de cada mina (la pila estaba llena). -1 = no lo informa.
+    reserva_hotel: int = -1
+    reserva_centro: int = -1

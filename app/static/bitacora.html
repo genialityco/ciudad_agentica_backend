@@ -52,6 +52,11 @@
       <div class="sub" style="margin:0" id="mineros"></div>
     </div>
     <div class="tarjeta">
+      <div class="sub" style="margin:0">Reserva de las minas Hotel · Centro</div>
+      <div class="cifra" id="reserva">0 · 0</div>
+      <div class="sub" style="margin:0" id="demanda"></div>
+    </div>
+    <div class="tarjeta">
       <div class="sub" style="margin:0">Cristales de color Hotel · Centro</div>
       <div class="cifra" id="cristales">0 · 0</div>
       <div class="sub" style="margin:0" id="costo"></div>
@@ -89,6 +94,10 @@
           ? "Mineros de visitantes picando: " + h.mineros + " · " + c.mineros
           : "La mina está detenida (la pared no está conectada).";
         document.getElementById("cristales").textContent = h.cristales + " · " + c.cristales;
+        document.getElementById("reserva").textContent = h.reserva + " · " + c.reserva;
+        const pide = (o, n) => o.demanda ? n + " necesita " + (o.demanda === "minero" ? "mineros" : "constructores") : "";
+        document.getElementById("demanda").textContent =
+          [pide(h, "Hotel"), pide(c, "Centro")].filter(Boolean).join(" · ") || "Las orillas están equilibradas.";
         document.getElementById("costo").textContent = "Pintar una figura cuesta " + eco.costo_color + " cristales.";
         const m = eco.meta;
         if (m) {

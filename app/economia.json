@@ -1,28 +1,37 @@
 {
-  "_ayuda": "Balance de la economía. Se puede cambiar sin tocar el código; se lee al arrancar el servidor.",
+  "_ayuda": "Balance de la economía. Se puede cambiar sin tocar el código; se lee al arrancar el servidor. Para afinarlo con datos reales: /api/admin/metricas?token=...",
 
   "fraccion_mineros": 0.35,
   "segundos_por_bloque": 10,
   "bono_velocidad_por_nivel": 0.2,
+  "progreso_inicial_minero": 0.6,
 
   "prob_cristal": 0.12,
   "prob_cristal_por_nivel": 0.03,
+  "cristal_asegurado_en": 6,
   "costo_color": 3,
   "cristales_iniciales": 6,
 
   "xp_bloque_minado": 10,
   "xp_cristal": 15,
-  "xp_bloque_colocado": 8,
-  "niveles": [0, 60, 180, 400, 800],
+  "xp_bloque_colocado": 15,
+  "xp_figura_terminada": 60,
+  "niveles": [0, 40, 200, 900, 3000],
+  "nivel_minimo_bitacora": 3,
+
+  "bono_demanda": 0.5,
+  "margen_demanda": 0.1,
+  "reserva_para_pedir_constructores": 30,
+  "segundos_estable_demanda": 20,
 
   "unity_vivo_segundos": 20,
   "guardar_cada_segundos": 20,
 
   "metas": [
-    {"id": "primeros", "texto": "Los primeros 100 bloques de la mina", "objetivo": 100, "recompensa_cristales": 5},
-    {"id": "faro", "texto": "500 bloques: se encienden los faros de Ciudad Coral", "objetivo": 500, "recompensa_cristales": 8},
-    {"id": "arrecife", "texto": "1.500 bloques: el arrecife entero brilla", "objetivo": 1500, "recompensa_cristales": 12},
-    {"id": "ciudad", "texto": "4.000 bloques: Ciudad Coral a plena luz", "objetivo": 4000, "recompensa_cristales": 20},
-    {"id": "leyenda", "texto": "10.000 bloques: la ciudad de leyenda", "objetivo": 10000, "recompensa_cristales": 30}
+    {"id": "primeros", "texto": "Los primeros 100 bloques de la mina", "objetivo": 100, "recompensa_cristales": 3},
+    {"id": "faro", "texto": "500 bloques: se encienden los faros de Ciudad Coral", "objetivo": 500, "recompensa_cristales": 4},
+    {"id": "arrecife", "texto": "1.500 bloques: el arrecife entero brilla", "objetivo": 1500, "recompensa_cristales": 4},
+    {"id": "ciudad", "texto": "4.000 bloques: Ciudad Coral a plena luz", "objetivo": 4000, "recompensa_cristales": 5},
+    {"id": "leyenda", "texto": "10.000 bloques: la ciudad de leyenda", "objetivo": 10000, "recompensa_cristales": 5}
   ]
 }
