@@ -14,9 +14,29 @@
   <h1 class="centro" id="nombre">&nbsp;</h1>
   <p class="sub centro" id="detalle"></p>
 
-  <div class="tarjeta centro">
-    <div style="font-size:2.4rem;font-weight:800;color:var(--naranja)" id="bloques">0</div>
-    <div class="sub" style="margin:0">bloques de luz colocados</div>
+  <div class="tarjeta" id="ausente" hidden></div>
+
+  <div class="tarjeta">
+    <div class="fila">
+      <span class="chip naranja" id="oficio">Constructor</span>
+      <span class="nivel" id="nivel">Nivel 1</span>
+    </div>
+    <div class="barra"><div id="barraXp"></div></div>
+    <div class="sub" style="margin:6px 0 0;font-size:0.85rem" id="xpTexto"></div>
+    <div class="cifras">
+      <div><b id="minado">0</b><span>bloques minados</span></div>
+      <div><b id="bloques">0</b><span>bloques colocados</span></div>
+      <div><b id="cristales">0</b><span>cristales hallados</span></div>
+    </div>
+    <p class="sub" style="margin:12px 0 10px" id="cristalesOrilla"></p>
+    <button type="button" class="secundario" id="cambiarOficio">⛏ Mandarlo a la mina</button>
+  </div>
+
+  <div class="tarjeta" id="meta" hidden>
+    <div class="sub" style="margin:0">Meta de toda la ciudad <span id="metaCuenta"></span></div>
+    <strong id="metaTexto"></strong>
+    <div class="barra"><div id="barraMeta"></div></div>
+    <div class="sub" style="margin:6px 0 0;font-size:0.85rem" id="metaNumeros"></div>
   </div>
 
   <div class="tarjeta centro" id="obra" hidden>
@@ -64,7 +84,23 @@
       sobre o bajo el puente, o en el suelo · o un porcentaje de la pared, de 0% (izquierda) a 100% (derecha).</p>
     <p><b>Color:</b> rojo, naranja, amarillo, dorado, lima, verde, turquesa, celeste, azul, morado, lila, rosado, fucsia
       o blanco. Cada bloque cambia su luz a ese color al colocarse; con <code>/color</code> repintas tu figura sin
-      deshacerla, y <code>/color normal</code> la devuelve al color de tu orilla.</p>
+      deshacerla, y <code>/color normal</code> la devuelve al color de tu orilla. Pintar de un color nuevo cuesta
+      <b>cristales de color</b> de tu orilla (quitar el color es gratis).</p>
+  </details>
+
+  <details class="ayuda-comandos">
+    <summary>Minar, subir de nivel y las metas de la ciudad</summary>
+    <p><b>Oficios:</b> los <b>mineros</b> van con su pico a la mina de su orilla y sacan bloques de energía; a veces
+      encuentran un <b>cristal de color</b>, que va a la reserva de la orilla y paga el color de las figuras. Los
+      <b>constructores</b> colocan los bloques en la ciudad.</p>
+    <p>
+      <button type="button" class="ejemplo">/minar</button>
+      <button type="button" class="ejemplo">/construir</button>
+    </p>
+    <p><b>Niveles:</b> cada bloque minado, cristal hallado o bloque colocado da experiencia. Con cada nivel tu
+      minero pica más rápido y encuentra más cristales. Tu agente sigue trabajando aunque cierres esta página.</p>
+    <p><b>Metas:</b> todos los bloques que sacan los mineros cuentan para las metas de la ciudad; al cumplir una,
+      cada orilla recibe cristales de regalo.</p>
   </details>
 
   <div class="tarjeta" id="respuesta" hidden></div>
@@ -85,7 +121,8 @@
       document.getElementById("nombre").textContent = a.nombre_agente;
       document.getElementById("saludo").textContent = a.saludo;
       document.getElementById("detalle").innerHTML = "";
-      const chips = [[ROLES[a.rol] || a.rol, ""], [ORILLAS[a.orilla] || a.orilla, "naranja"]];
+      const minero = a.oficio === "minero";
+      const chips = [[minero ? "Minero de la mina" : (ROLES[a.rol] || a.rol), ""], [ORILLAS[a.orilla] || a.orilla, "naranja"]];
       for (const [texto, clase] of chips) {
         const s = document.createElement("span");
         s.className = "chip " + clase; s.textContent = texto;
@@ -94,7 +131,7 @@
       const p = document.createElement("div");
       p.style.marginTop = "8px"; p.textContent = a.personalidad;
       document.getElementById("detalle").appendChild(p);
-      document.getElementById("bloques").textContent = a.bloques;
+      mostrarEconomia(a);
       document.getElementById("orilla2").textContent = a.orilla === "hotel" ? "del Hotel" : "del Centro";
       document.getElementById("nuevo").hidden = !esNuevo;
 
@@ -116,12 +153,72 @@
       document.getElementById("nombre").textContent = "No encontramos este agente";
     }
   }
+  // ───── Economía: oficio, nivel, experiencia, cristales y meta de la ciudad ─────
+  let comparado = false;
+  function mostrarEconomia(a) {
+    const minero = a.oficio === "minero";
+    document.getElementById("oficio").textContent = minero ? "⛏ Minero" : "Constructor";
+    document.getElementById("nivel").textContent = "Nivel " + a.nivel;
+    const tramo = a.xp_siguiente ? (a.xp - a.xp_nivel) / Math.max(1, a.xp_siguiente - a.xp_nivel) : 1;
+    document.getElementById("barraXp").style.width = Math.round(Math.min(1, tramo) * 100) + "%";
+    document.getElementById("xpTexto").textContent = a.xp_siguiente
+      ? a.xp + " / " + a.xp_siguiente + " de experiencia para el nivel " + (a.nivel + 1)
+      : a.xp + " de experiencia · ¡nivel máximo!";
+    document.getElementById("minado").textContent = a.minado;
+    document.getElementById("bloques").textContent = a.bloques;
+    document.getElementById("cristales").textContent = a.cristales;
+    document.getElementById("cristalesOrilla").textContent =
+      "Tu orilla tiene " + a.cristales_orilla + " cristales de color · pintar una figura cuesta " + a.costo_color + ".";
+    const boton = document.getElementById("cambiarOficio");
+    boton.textContent = minero ? "Volver a construir" : "⛏ Mandarlo a la mina";
+    boton.dataset.tarea = minero ? "/construir" : "/minar";
+
+    const meta = document.getElementById("meta");
+    meta.hidden = !a.meta;
+    if (a.meta) {
+      const m = a.meta;
+      document.getElementById("metaTexto").textContent = m.texto;
+      document.getElementById("metaCuenta").textContent = "(" + (m.logradas + 1) + " de " + m.total + ")";
+      const avance = (m.progreso - m.desde) / Math.max(1, m.objetivo - m.desde);
+      document.getElementById("barraMeta").style.width = Math.round(Math.min(1, Math.max(0, avance)) * 100) + "%";
+      document.getElementById("metaNumeros").textContent = m.progreso + " de " + m.objetivo + " bloques minados";
+    }
+
+    // "Mientras no mirabas": lo que hizo desde la última visita (se guarda en este celular).
+    const clave = "visto_" + id;
+    const ahora = { minado: a.minado, bloques: a.bloques, cristales: a.cristales, nivel: a.nivel, ts: Date.now() };
+    if (!comparado) {
+      comparado = true;
+      let antes = null;
+      try { antes = JSON.parse(localStorage.getItem(clave) || "null"); } catch (_) {}
+      if (antes && Date.now() - antes.ts > 60000) {
+        const partes = [];
+        if (a.minado > antes.minado) partes.push("sacó " + (a.minado - antes.minado) + " bloques de la mina");
+        if (a.bloques > antes.bloques) partes.push("colocó " + (a.bloques - antes.bloques) + " bloques");
+        if (a.cristales > antes.cristales) partes.push("encontró " + (a.cristales - antes.cristales) + " cristales de color");
+        if (a.nivel > antes.nivel) partes.push("subió a nivel " + a.nivel);
+        if (partes.length) {
+          const caja = document.getElementById("ausente");
+          caja.hidden = false;
+          caja.textContent = "Mientras no mirabas, " + a.nombre_agente + " " +
+            (partes.length > 1 ? partes.slice(0, -1).join(", ") + " y " + partes[partes.length - 1] : partes[0]) + ".";
+        }
+      }
+    }
+    try { localStorage.setItem(clave, JSON.stringify(ahora)); } catch (_) {}
+  }
+
   cargar();
   setInterval(cargar, 6000);
 
-  document.getElementById("form").addEventListener("submit", async (e) => {
+  document.getElementById("cambiarOficio").addEventListener("click", (e) => enviarTarea(e.currentTarget.dataset.tarea || "/minar", false));
+
+  document.getElementById("form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const texto = document.getElementById("tarea").value.trim();
+    enviarTarea(document.getElementById("tarea").value.trim(), true);
+  });
+
+  async function enviarTarea(texto, delCampo) {
     const errorEl = document.getElementById("error");
     const boton = document.getElementById("enviar");
     errorEl.textContent = "";
@@ -132,16 +229,16 @@
       const caja = document.getElementById("respuesta");
       caja.hidden = false;
       const que = !r.figura ? "" : r.figura.startsWith("#") ? r.figura.slice(1).toLowerCase() : "«" + r.figura + "»";
-      caja.textContent = "«" + r.respuesta + "» — ahora: " + (ROLES[r.rol] || r.rol) +
+      caja.textContent = "«" + r.respuesta + "» — ahora: " + (r.oficio === "minero" ? "minero" : (ROLES[r.rol] || r.rol)) +
         (que ? " · construye " + que + (r.lugar ? " (" + r.lugar + ")" : "") : "");
-      document.getElementById("tarea").value = "";
+      if (delCampo) document.getElementById("tarea").value = "";
       cargar();
     } catch (err) {
       errorEl.textContent = err.message;
     } finally {
       boton.disabled = false; boton.textContent = "Enviar tarea";
     }
-  });
+  }
 
   document.querySelectorAll(".ejemplo").forEach((b) => b.addEventListener("click", () => {
     const campo = document.getElementById("tarea");

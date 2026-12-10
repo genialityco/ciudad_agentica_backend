@@ -81,6 +81,10 @@ def init() -> None:
     for col in ("figure", "place", "obra", "obra_owner"):  # bases creadas antes de las figuras y obras
         if col not in cols:
             _conn.execute(f"ALTER TABLE agents ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    for col, tipo in (("oficio", "TEXT NOT NULL DEFAULT ''"), ("minado", "INTEGER NOT NULL DEFAULT 0"),
+                      ("cristales", "INTEGER NOT NULL DEFAULT 0")):   # economía
+        if col not in cols:
+            _conn.execute(f"ALTER TABLE agents ADD COLUMN {col} {tipo}")
     _conn.commit()
 
 
@@ -110,10 +114,10 @@ def _one(sql: str, args: tuple = ()) -> Optional[dict[str, Any]]:
 def insert_agent(a: dict[str, Any]) -> None:
     _exec(
         """INSERT INTO agents (id, created_at, team, agent_name, owner_name, contact, consent, badge,
-                               instruction, role, color, personality, greeting)
+                               instruction, role, color, personality, greeting, oficio)
            VALUES (:id, :created_at, :team, :agent_name, :owner_name, :contact, :consent, :badge,
-                   :instruction, :role, :color, :personality, :greeting)""",
-        a,  # type: ignore[arg-type]
+                   :instruction, :role, :color, :personality, :greeting, :oficio)""",
+        {"oficio": "", **a},  # type: ignore[arg-type]
     )
 
 
@@ -213,6 +217,19 @@ def set_blocks(agent_id: str, blocks: int) -> None:
 def set_blocks_many(blocks: dict[str, int]) -> None:
     for agent_id, n in blocks.items():
         set_blocks(agent_id, n)
+
+
+def update_agents_many(changes: dict[str, dict[str, Any]]) -> None:
+    """Campos de la economía (oficio, minado, cristales) de varios agentes."""
+    allowed = ("oficio", "minado", "cristales")
+    assert _conn is not None
+    with _lock:
+        for agent_id, fields in changes.items():
+            sets = [(k, v) for k, v in fields.items() if k in allowed]
+            if sets:
+                _conn.execute(f"UPDATE agents SET {', '.join(k + ' = ?' for k, _ in sets)} WHERE id = ?",
+                              (*[v for _, v in sets], agent_id))
+        _conn.commit()
 
 
 def log_energy(station: int, badge: str, agent_id: str) -> None:

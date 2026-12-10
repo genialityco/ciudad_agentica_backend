@@ -279,11 +279,12 @@ def figura_por_palabras(texto: str) -> str:
 # ───────────── Comandos ─────────────
 
 AYUDA = ("Comandos: /construir <qué> [lugar] [color] · /mover <lugar> · /color <color> · /quitar · "
-         "/unirme <código o agente> · /salir. "
+         "/unirme <código o agente> · /salir · /minar (a la mina con pico) · /construir (deja la mina). "
          "Qué: una letra o palabra (máx. 10; las largas van sobre el puente) o casa, torre, faro, pirámide, arco, escalera, muro, "
          "castillo, árbol, pez, columna, cubo, corazón, estrella. "
          "Lugar: estación 1|2|3, izquierda|centro|derecha, sobre|bajo|suelo o un porcentaje (ej. 40%). "
          "Color: " + ", ".join(COLORES) + " (/color normal lo devuelve al de tu orilla). "
+         "Pintar cuesta cristales de color de tu orilla: los encuentran los mineros. "
          "Al construir recibes un código de obra: compártelo para que otro agente te ayude con /unirme.")
 
 # ───────────── Obras en equipo ─────────────
@@ -312,7 +313,7 @@ def normalizar_nombre(s: str) -> str:
 
 @dataclass
 class Comando:
-    accion: str                 # construir | mover | pintar | quitar | unirse | salir | ayuda | desconocido
+    accion: str                 # construir | mover | pintar | quitar | unirse | salir | minar | ayuda | desconocido
     figura: str = ""
     lugar: Lugar | None = None
     objetivo: str = ""          # unirse: código de obra o nombre del agente
@@ -327,6 +328,8 @@ def parsear_comando(texto: str) -> Comando:
     cmd, resto = m.group(1).lower(), m.group(2).strip()
     if cmd in ("ayuda", "help", "comandos"):
         return Comando("ayuda")
+    if cmd in ("minar", "mina", "minero", "minera", "picar", "excavar"):
+        return Comando("minar")
     if cmd in ("quitar", "borrar", "deshacer"):
         return Comando("quitar")
     if cmd in ("salir", "dejar", "abandonar"):
@@ -359,7 +362,8 @@ def parsear_comando(texto: str) -> Comando:
             resto_lugar = partes[1] if len(partes) > 1 else ""
             e = estructura(que)
             figura = "#" + e if e else normalizar_texto(que)
-        if not figura:
+        if not figura and resto:
             return Comando("construir", error="¿Qué construyo? Por ejemplo /construir casa estación 3 izquierda")
+        # Sin nada: un minero deja la mina y vuelve a construir (ver ia._accion).
         return Comando("construir", figura=figura, lugar=lugar_por_palabras(resto_lugar))
     return Comando("desconocido", error=AYUDA)

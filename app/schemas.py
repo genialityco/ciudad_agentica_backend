@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 Orilla = Literal["hotel", "centro"]
 Rol = Literal["puente", "torres", "libre"]
+Oficio = Literal["minero", "constructor"]
 
 
 # ───────────── Web (celulares) ─────────────
@@ -16,6 +17,7 @@ class SembrarIn(BaseModel):
     escarapela: str = Field(default="", max_length=64)
     contacto: str = Field(default="", max_length=120)
     acepta_datos: bool = False
+    oficio: Literal["minero", "constructor", "auto"] = "auto"
 
 
 class TareaIn(BaseModel):
@@ -43,6 +45,17 @@ class AgentOut(BaseModel):
     obra_dueno: str = ""
     obra_es_mia: bool = False
     equipo: list[str] = []
+    # Economía (ver economia.py)
+    oficio: Oficio = "constructor"
+    nivel: int = 1
+    xp: int = 0
+    xp_nivel: int = 0              # experiencia con la que empezó su nivel actual
+    xp_siguiente: int = 0          # la que necesita para el siguiente (0 = nivel máximo)
+    minado: int = 0                # bloques que sacó de la mina
+    cristales: int = 0             # cristales de color que encontró
+    cristales_orilla: int = 0      # los que tiene su orilla para pintar figuras
+    costo_color: int = 0
+    meta: Optional[dict] = None    # meta de la ciudad en curso
 
 
 class TareaOut(BaseModel):
@@ -51,6 +64,7 @@ class TareaOut(BaseModel):
     figura: str = ""
     lugar: str = ""
     obra: str = ""
+    oficio: str = ""
 
 
 # ───────────── Salidas estructuradas de Gemini ─────────────
@@ -68,8 +82,9 @@ class PerfilAgente(BaseModel):
 class InterpretacionTarea(BaseModel):
     """Cómo entiende el agente una tarea que le asigna su dueño."""
     rol: Rol = Field(description="El rol que asume el agente con esta tarea")
-    accion: Literal["ninguna", "construir", "mover", "pintar", "quitar", "unirse", "salir"] = Field(default="ninguna", description=(
-        "construir: hacer una figura nueva; mover: llevar su figura actual a otro lugar; "
+    accion: Literal["ninguna", "construir", "mover", "pintar", "quitar", "unirse", "salir", "minar"] = Field(default="ninguna", description=(
+        "minar: irse a la mina con su pico a sacar bloques de energía y cristales de color; "
+        "construir: hacer una figura nueva (o, si es minero, dejar la mina y volver a construir); mover: llevar su figura actual a otro lugar; "
         "pintar: solo cambiar el color de la figura que ya tiene; "
         "quitar: deshacer su figura; unirse: ayudar a otro agente con su obra (necesita código o nombre del agente); "
         "salir: dejar de ayudar en la obra de otro; ninguna: la tarea no habla de figuras ni de obras"))
@@ -124,3 +139,6 @@ class EstadoCiudad(BaseModel):
     centro_total: int = 0
     agents_total: int = 0
     agents: list[AgenteEstado] = []
+    # Lugar libre en la pila de la estación de cada mina (-1 = Unity no lo informa: la mina no produce).
+    espacio_hotel: int = -1
+    espacio_centro: int = -1

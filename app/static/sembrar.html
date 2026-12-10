@@ -31,6 +31,14 @@
       <input type="radio" name="orilla" id="o-centro" value="centro"><label for="o-centro">Centro</label>
     </div>
 
+    <label>Oficio <small>(lo puedes cambiar después)</small></label>
+    <div class="orillas tres">
+      <input type="radio" name="oficio" id="f-constructor" value="constructor"><label for="f-constructor">Constructor</label>
+      <input type="radio" name="oficio" id="f-minero" value="minero"><label for="f-minero">Minero ⛏</label>
+      <input type="radio" name="oficio" id="f-auto" value="auto" checked><label for="f-auto">Que elija la ciudad</label>
+    </div>
+    <p class="sub" style="margin:8px 0 0">Los mineros sacan bloques de energía de la mina y encuentran cristales de color; los constructores los colocan.</p>
+
     <label for="escarapela">Código de tu escarapela <small>(opcional: así tu energía le llega a tu agente)</small></label>
     <input id="escarapela" name="escarapela" type="text" maxlength="64" autocapitalize="characters">
 
@@ -72,6 +80,7 @@
       aporte: (f.get("aporte") || "").trim(),
       nombre_agente: (f.get("nombre_agente") || "").trim(),
       orilla: f.get("orilla") || "auto",
+      oficio: f.get("oficio") || "auto",
       escarapela: (f.get("escarapela") || "").trim(),
       contacto: (f.get("contacto") || "").trim(),
       acepta_datos: document.getElementById("acepta_datos").checked,

@@ -25,7 +25,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import db, eventos, figuras, ia
+from . import db, economia, eventos, figuras, ia
 from .config import settings
 from .schemas import AgentOut, EnergiaIn, EstadoCiudad, SembrarIn, TareaIn, TareaOut
 
@@ -76,15 +76,35 @@ async def run_council() -> dict:
     return d
 
 
+# ───────────── Mina (economía, tarea de fondo) ─────────────
+
+async def economia_loop() -> None:
+    """Cada segundo avanzan los mineros; lo que cambió se guarda cada pocos segundos (en un hilo)."""
+    ultimo = time.monotonic()
+    while True:
+        await asyncio.sleep(1.0)
+        ahora = time.monotonic()
+        try:
+            economia.paso(ahora - ultimo)
+            await run(economia.guardar)
+        except Exception:  # noqa: BLE001
+            log.exception("Error en la economía")
+        ultimo = ahora
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await run(db.init)
+    await run(economia.cargar)
     destino = f"Firestore ({settings.firestore_root})" if db.BACKEND == "firestore" else f"SQLite ({settings.db_path})"
     log.info("Base de datos: %s", destino)
     log.info("IA: %s", f"Gemini ({settings.gemini_model})" if settings.ai_enabled else "desactivada (sin GOOGLE_API_KEY): se usan reglas")
     task = asyncio.create_task(council_loop())
+    mina = asyncio.create_task(economia_loop())
     yield
     task.cancel()
+    mina.cancel()
+    await run(economia.guardar, True)
 
 
 app = FastAPI(title="Ciudad Agéntica", lifespan=lifespan)
@@ -128,6 +148,7 @@ def agent_out(r: dict[str, Any]) -> AgentOut:
         id=r["id"], orilla=r["team"], nombre_agente=r["agent_name"], nombre_persona=r["owner_name"],
         rol=r["role"], color=r["color"], personalidad=r["personality"], saludo=r["greeting"],
         bloques=r.get("blocks", 0), creado=r["created_at"],
+        **economia.perfil(r), costo_color=int(economia.R["costo_color"]), meta=economia.meta_actual(),
     )
 
 
@@ -182,6 +203,7 @@ async def sembrar(body: SembrarIn, request: Request):
         orilla = "hotel" if c["hotel"] <= c["centro"] else "centro"
 
     agent_id = secrets.token_hex(4)
+    oficio = economia.elegir_oficio(orilla, body.oficio)
     perfil = await ia.crear_perfil(orilla, body.nombre_agente.strip(), body.aporte.strip(), agent_id)
 
     agente = {
@@ -191,11 +213,14 @@ async def sembrar(body: SembrarIn, request: Request):
         "badge": body.escarapela.strip().upper(), "instruction": body.aporte.strip(),
         "role": perfil["role"], "color": perfil["color"],
         "personality": perfil["personality"], "greeting": perfil["greeting"], "blocks": 0,
+        "oficio": oficio,
     }
     await run(db.insert_agent, agente)
+    economia.nuevo_agente(agente)
     eventos.push("agent_seeded", agent_id=agent_id, team=orilla, name=perfil["agent_name"],
-                 role=perfil["role"], color=perfil["color"], text=perfil["greeting"])
-    await run(db.log, "nacimiento", f"Nace {perfil['agent_name']} en la orilla {orilla.capitalize()}: «{perfil['greeting']}»")
+                 role=perfil["role"], color=perfil["color"], text=perfil["greeting"], job=oficio, level=1)
+    como = " como minero" if oficio == "minero" else ""
+    await run(db.log, "nacimiento", f"Nace {perfil['agent_name']} en la orilla {orilla.capitalize()}{como}: «{perfil['greeting']}»")
     return agent_out(agente)
 
 
@@ -316,12 +341,14 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
     if not r:
         raise HTTPException(404, "Ese agente no existe")
     texto = body.texto.strip()
+    r = {**r, "oficio": economia.oficio(r)}
     res = await ia.interpretar_tarea(r, texto)
     if res.get("solo_respuesta"):   # /ayuda: solo se le contesta al celular
         return TareaOut(rol=r["role"], respuesta=res["reply"])
 
     async with _obras_lock:
         r = await run(db.get_agent, agent_id) or r
+        r = {**r, "oficio": economia.oficio(r)}
         mi_obra = await _obra_activa(r.get("obra") or "")
         soy_dueno = bool(mi_obra and mi_obra["owner_id"] == agent_id)
         accion = res.get("accion", "ninguna")
@@ -334,10 +361,13 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
                 reply, code = await _unirse(r, res, mi_obra, soy_dueno)
             else:
                 reply, code = await _salir(r, res, mi_obra, soy_dueno), ""
+            if code and r["oficio"] == "minero":   # para ayudar a construir deja la mina
+                await _cambiar_oficio(r, "constructor")
             await run(db.insert_task, agent_id, texto, reply, r["agent_name"], r["team"])
             if not code and accion == "unirse":   # no se pudo: el agente lo dice en la pared
                 eventos.push("task", agent_id=agent_id, role=r["role"], text=reply, name=r["agent_name"])
-            return TareaOut(rol=r["role"], respuesta=reply, obra=code or "")
+            return TareaOut(rol=r["role"], respuesta=reply, obra=code or "",
+                            oficio=economia.oficio(r))
 
         # Mover o pintar cambian la misma obra (mismo código, el equipo sigue): solo su dueño puede.
         misma_obra = accion in ("mover", "pintar")
@@ -348,6 +378,14 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
         fig = res["figure"]
         reply = res["reply"]
         obra_code = mi_obra["code"] if mi_obra else ""
+
+        # Pintar de un color nuevo cuesta cristales de la orilla (los encuentran los mineros).
+        if fig and fig != "-":
+            fig, reply, res = _cobrar_color(r, accion, fig, reply, res)
+
+        # Cambio de oficio (minar / volver a construir): antes de la figura, para que Unity ya lo tenga.
+        if res.get("oficio"):
+            await _cambiar_oficio(r, res["oficio"])
         if fig and fig != "-":
             if misma_obra and soy_dueno:
                 await run(db.update_obra, obra_code, {"figure": fig, "place": res["place"]})
@@ -370,10 +408,43 @@ async def asignar_tarea(agent_id: str, body: TareaIn, request: Request):
         await run(db.set_role, agent_id, res["role"], guardar, res["place"])
         await run(db.insert_task, agent_id, texto, reply, r["agent_name"], r["team"])
         eventos.push("task", agent_id=agent_id, role=res["role"], text=reply, name=r["agent_name"],
-                     figure=fig, place=res["place"], obra=obra_code if fig and fig != "-" else "")
+                     figure=fig, place=res["place"] if fig else "", obra=obra_code if fig and fig != "-" else "")
     await run(db.log, "tarea", f"{r['agent_name']}: «{reply}»")
     return TareaOut(rol=res["role"], respuesta=reply, figura="" if fig == "-" else fig,
-                    lugar=res["lugar_texto"], obra=obra_code if fig and fig != "-" else "")
+                    lugar=res["lugar_texto"], obra=obra_code if fig and fig != "-" else "",
+                    oficio=economia.oficio(r))
+
+
+def _cobrar_color(r: dict[str, Any], accion: str, fig: str, reply: str, res: dict[str, Any]):
+    """
+    Un color nuevo (distinto del que ya tenía su figura) cuesta R["costo_color"] cristales de su orilla.
+    Si no alcanzan: al pintar no se pinta; al construir o mover, la figura va sin color.
+    Quitar el color, moverla con el mismo o construir otra del mismo color no cuesta nada.
+    """
+    nuevo = figuras.color_de_place(res["place"]).upper()
+    viejo = figuras.color_de_place(r.get("place") or "").upper() if r.get("figure") else ""
+    if not nuevo or nuevo == viejo:
+        return fig, reply, res
+    costo = int(economia.R["costo_color"])
+    if economia.gastar_cristales(r["team"], costo):
+        return fig, f"{reply} (Usé {costo} cristales de la orilla.)", res
+    tiene = economia.cristales(r["team"])
+    falta = f"Faltan cristales de color: la orilla tiene {tiene} y pintar cuesta {costo}. ¡Pon agentes a minar!"
+    if accion == "pintar":
+        return "", f"Todavía no puedo pintarla. {falta}", {**res, "figure": "", "lugar_texto": ""}
+    sin_color = figuras.repintar_place(res["place"], "")
+    return fig, f"{reply} {falta} Por ahora va sin color.", {**res, "place": sin_color}
+
+
+async def _cambiar_oficio(r: dict[str, Any], oficio: str) -> None:
+    if not await run(economia.cambiar_oficio, r, oficio):
+        return
+    r["oficio"] = oficio
+    eventos.push("job", agent_id=r["id"], team=r["team"], name=r["agent_name"], job=oficio,
+                 level=economia.nivel(r["id"]))
+    texto = (f"{r['agent_name']} toma su pico y se va a la mina." if oficio == "minero"
+             else f"{r['agent_name']} deja la mina y vuelve a construir.")
+    await run(db.log, "oficio", texto)
 
 
 _badge_cooldown: dict[str, float] = {}
@@ -410,6 +481,7 @@ def bitacora(limit: int = Query(30, ge=1, le=100)):
         "foco": db.get_kv("focus", [0.5, 0.5]),
         "ia": settings.ai_enabled,
         "entradas": db.logbook(limit),
+        "economia": economia.estado(),
     }
 
 
@@ -468,6 +540,7 @@ def unity_events(after: int = Query(-1), x_unity_token: Optional[str] = Header(d
             "count": e.get("count", 0), "focus_hotel": e.get("focus_hotel", -1.0),
             "focus_centro": e.get("focus_centro", -1.0), "figure": e.get("figure", ""),
             "place": e.get("place", ""), "obra": e.get("obra", ""),
+            "job": e.get("job", ""), "level": e.get("level", 0), "crystal": e.get("crystal", 0),
         })
     return {"boot": eventos.BOOT, "last_id": full[-1]["id"] if full else after, "events": full}
 
@@ -479,7 +552,8 @@ def unity_agents(x_unity_token: Optional[str] = Header(default=None)):
     rows = db.recent_agents(200)
     return {"agents": [{"agent_id": r["id"], "team": r["team"], "name": r["agent_name"], "role": r["role"],
                         "color": r["color"], "blocks": r.get("blocks", 0), "figure": r.get("figure") or "", "place": r.get("place") or "",
-                        "obra": r.get("obra") or "", "obra_owner": r.get("obra_owner") or ""}
+                        "obra": r.get("obra") or "", "obra_owner": r.get("obra_owner") or "",
+                        "job": economia.oficio(r), "level": economia.nivel(r["id"])}
                        for r in rows]}
 
 
@@ -491,6 +565,8 @@ def unity_state(body: EstadoCiudad, x_unity_token: Optional[str] = Header(defaul
     estado["bridge_progress"] = round(estado["bridge_progress"], 3)
     db.set_kv("city_state", estado)
     db.set_blocks_many({a.id: a.blocks for a in body.agents})
+    economia.reporte_unity([a.id for a in body.agents], {"hotel": body.espacio_hotel, "centro": body.espacio_centro},
+                           {a.id: a.blocks for a in body.agents})
     if body.bridge_complete and not prev.get("bridge_complete"):
         db.log("hito", "¡El puente se unió! Las dos orillas de Ciudad Coral ya están conectadas.")
     return {"ok": True}

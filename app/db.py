@@ -28,6 +28,7 @@ update_obra = _impl.update_obra
 add_obra_member = _impl.add_obra_member
 remove_obra_member = _impl.remove_obra_member
 set_blocks_many = _impl.set_blocks_many
+update_agents_many = _impl.update_agents_many
 consented_contacts = _impl.consented_contacts
 insert_task = _impl.insert_task
 recent_tasks = _impl.recent_tasks

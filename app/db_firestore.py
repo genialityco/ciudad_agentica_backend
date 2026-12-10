@@ -151,6 +151,21 @@ def set_blocks_many(blocks: dict[str, int]) -> None:
     _blocks_cache.update(changed)
 
 
+ECON_FIELDS = {"oficio", "minado", "cristales"}
+
+
+def update_agents_many(changes: dict[str, dict[str, Any]]) -> None:
+    """Campos de la economía (oficio, minado, cristales) de varios agentes, en lotes."""
+    items = [(k, {f: v for f, v in d.items() if f in ECON_FIELDS}) for k, d in changes.items()
+             if k and "/" not in k]
+    items = [(k, d) for k, d in items if d]
+    for i in range(0, len(items), 400):
+        batch = firestore.client().batch()
+        for agent_id, data in items[i:i + 400]:
+            batch.set(_col("agents").document(agent_id), data, merge=True)
+        batch.commit()
+
+
 def consented_contacts() -> list[dict[str, Any]]:
     docs = [d.to_dict() for d in _col("agents").where(filter=FieldFilter("consent", "==", True)).stream()]
     docs = [d for d in docs if d.get("contact")]

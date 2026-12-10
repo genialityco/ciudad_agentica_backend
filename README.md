@@ -92,6 +92,36 @@ Sin lugar, las letras cuelgan bajo el puente y las estructuras van al suelo de l
 El color viaja a Unity dentro de `place` (`pos|altura|#RRGGBB`), así que se guarda con la figura y la obra sin campos nuevos en la base de datos.
 En Unity, la tecla **F** hace que un agente al azar construya una figura de prueba (a veces con color) y **P** repinta una figura de otro color.
 
+## Economía: mineros, constructores, niveles y metas
+
+Cada agente tiene un **oficio**: **minero** (va con su pico a la mina de su orilla y saca bloques de energía) o
+**constructor** (coloca los bloques). Se elige al sembrar (constructor, minero o «que elija la ciudad»: llena
+`fraccion_mineros` de cada orilla) y se cambia con `/minar` y `/construir` (o con palabras: «ve a la mina a picar»).
+Construir una figura o unirse a una obra hace que un minero vuelva a construir.
+
+**El servidor lleva la cuenta y Unity la anima** (`app/economia.py`):
+
+- Cada segundo avanzan los mineros que Unity tiene en la pared, más rápido según su nivel. Al completar un bloque
+  se manda el evento `mined` y en Unity ese minero lo arranca de la mina; el bloque vuela a la pila de su estación.
+- Solo hay producción si Unity está conectado y avisó que queda espacio en la pila (`espacio_hotel` / `espacio_centro`
+  en `POST /api/unity/state`). Con la pila llena los mineros descansan: nunca se cuentan bloques que no se vieron.
+- A veces un bloque trae un **cristal de color**: va a la reserva de la orilla. **Pintar una figura de un color nuevo
+  cuesta cristales** (`costo_color`); si no alcanzan, `/color` no pinta y `/construir … rojo` la hace sin color.
+  Quitar el color, moverla con el mismo o hacer otra del mismo color es gratis.
+- **Experiencia** = bloques minados, cristales hallados y bloques colocados (no se puede contar dos veces); el
+  **nivel** sale de ella (eventos `level`). El celular muestra oficio, nivel, experiencia, cristales y
+  «mientras no mirabas…».
+- **Metas de la ciudad**: bloques minados en total. Al cumplir una (evento `goal`) cada orilla recibe cristales.
+- Se guarda en la base cada `guardar_cada_segundos` (campos `oficio`, `minado`, `cristales` del agente y
+  `state/economia`), no en cada bloque.
+
+El balance está en `app/economia.json` (velocidades, probabilidad de cristal, costo del color, niveles, metas): se
+puede cambiar sin tocar el código; se lee al arrancar.
+
+En Unity hay una mina por orilla (Centro a la derecha, Hotel a la izquierda, en espejo). Mientras ningún visitante
+mina allí, trabajan los **mineros de la ciudad** (sin dueño, color ámbar): cada minero de un visitante releva a uno.
+Con las minas, el tráfico simulado de personas baja a una llegada cada `trafficIntervalWithMines` segundos.
+
 ## Despliegue en DigitalOcean App Platform
 
 El repositorio contiene solo el servidor (el proyecto de Unity va aparte). App Platform construye el `Dockerfile`.

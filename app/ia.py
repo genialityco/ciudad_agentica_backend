@@ -180,9 +180,16 @@ PROMPT_TAREA = ChatPromptTemplate.from_messages([
      "Las figuras se pueden construir EN EQUIPO: cada obra tiene un código como CORAL-42. Si tu dueño pide "
      "unirte o ayudar a otro agente con su obra, usa accion=unirse y pon en objetivo_equipo el código o el nombre "
      "de ese agente; si pide dejar de ayudar o salir del equipo, accion=salir. No inventes códigos.\n"
-     "Tu figura actual: {figura_actual}."),
+     "Hay dos oficios: MINERO (va a la mina con su pico y saca bloques de energía y, a veces, cristales de color "
+     "que pagan el color de las figuras) y CONSTRUCTOR (coloca los bloques en la ciudad). Si tu dueño pide minar, "
+     "picar, ir a la mina o sacar bloques o cristales, usa accion=minar. Si eres minero y pide volver a construir "
+     "sin decir qué figura, usa accion=construir con estructura y texto vacíos.\n"
+     "Tu oficio actual: {oficio}. Tu figura actual: {figura_actual}."),
     ("human", "Tu rol actual es {rol}. Tarea de tu dueño: <<<{texto}>>>"),
 ])
+
+RE_MINAR = re.compile(r"\b(?:mina|minar|minando|mine|minero|minera|pica|picar|pique|picando|excava\w*|extrae\w*|"
+                      r"saca\w* (?:bloques|cristales))\b")
 
 FRASES_ROL = {"puente": "¡Voy al puente! Hay que unir las orillas.", "torres": "¡A levantar torres de coral!",
               "libre": "Ayudo donde haga falta."}
@@ -191,7 +198,8 @@ FRASES_ROL = {"puente": "¡Voy al puente! Hay que unir las orillas.", "torres": 
 def _resultado(rol: str, reply: str, figure: str = "", lugar: Optional[figuras.Lugar] = None,
                accion: str = "ninguna", objetivo: str = "") -> dict[str, Any]:
     """
-    accion: ninguna | construir | mover | pintar | quitar | unirse | salir.
+    accion: ninguna | construir | mover | pintar | quitar | unirse | salir | minar.
+    oficio (lo agrega _accion): "" = no cambia; "minero" o "constructor" = el agente cambia de oficio.
     Las obras en equipo (unirse, salir, códigos) las resuelve main.py, que tiene la base de datos.
     """
     lugar = lugar or figuras.Lugar()
@@ -199,7 +207,7 @@ def _resultado(rol: str, reply: str, figure: str = "", lugar: Optional[figuras.L
     return {"role": rol, "reply": _recortar(reply, 140), "figure": figure,
             "place": lugar.place() if con_figura else "",
             "lugar_texto": lugar.texto() if con_figura else "",
-            "accion": accion, "objetivo": objetivo}
+            "accion": accion, "objetivo": objetivo, "oficio": ""}
 
 
 def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lugar, reply: str,
@@ -207,6 +215,14 @@ def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lug
     """Arma el resultado de construir / mover / pintar / quitar / unirse / salir. reply vacío = frase automática."""
     rol = agente["role"]
     actual = agente.get("figure") or ""
+    minero = agente.get("oficio") == "minero"
+    if accion == "minar":
+        if minero:
+            return _resultado(rol, reply or "¡Ya estoy en la mina, pica que pica!", accion="minar")
+        return _resultado(rol, reply or "¡Voy a la mina! Saco bloques de energía y, con suerte, cristales de color.",
+                          accion="minar") | {"oficio": "minero"}
+    if accion == "construir" and not figura and minero:
+        return _resultado(rol, reply or "¡Dejo el pico y vuelvo a construir!", accion="construir") | {"oficio": "constructor"}
     if accion in ("unirse", "salir"):
         return _resultado(rol, reply, accion=accion, objetivo=objetivo)
     if accion == "quitar":
@@ -246,7 +262,10 @@ def _accion(agente: dict[str, Any], accion: str, figura: str, lugar: figuras.Lug
         elif donde:
             reply += f" {donde}"
         reply += "!"
-    return _resultado(rol, reply, figura, lugar, accion=accion)
+    res = _resultado(rol, reply, figura, lugar, accion=accion)
+    if minero and accion == "construir":   # para construir deja la mina
+        res["oficio"] = "constructor"
+    return res
 
 
 def comando(agente: dict[str, Any], texto: str) -> dict[str, Any]:
@@ -266,6 +285,7 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
     r: Optional[InterpretacionTarea] = await _run(PROMPT_TAREA, InterpretacionTarea, {
         "nombre": agente["agent_name"], "personalidad": agente["personality"], "rol": agente["role"], "texto": texto,
         "figura_actual": figuras.describir_figura(actual) if actual else "ninguna",
+        "oficio": agente.get("oficio") or "constructor",
     })
     lugar_reglas = figuras.lugar_por_palabras(texto)
     codigo = figuras.buscar_codigo(texto)
@@ -285,12 +305,16 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
         if re.search(r"\b(?:quita\w*|deshaz\w*|borra\w*|desarma\w*)\b", t):
             return _accion(agente, "quitar", "", lugar_reglas, "")
         figura = figuras.figura_por_palabras(texto)
+        if not figura and RE_MINAR.search(t):
+            return _accion(agente, "minar", "", lugar_reglas, "")
         if (not figura and lugar_reglas.color and lugar_reglas.vacio
                 and re.search(r"\b(?:pinta\w*|colorea\w*|color|cambia\w*|ponla|ponle|hazla|vuelve\w*)\b", t)):
             return _accion(agente, "pintar", "", lugar_reglas, "")
         if not figura and re.search(r"\b(?:mueve\w*|mover|lleva\w*|cambia\w*)\b", t) and not lugar_reglas.vacio:
             return _accion(agente, "mover", "", lugar_reglas, "")
-        return _accion(agente, "construir", figura, lugar_reglas, "")
+        # Sin figura solo es "construir" si lo dice (un minero que vuelve a construir); si no, solo responde.
+        construir = bool(figura) or bool(re.search(r"\b(?:constru\w*|deja\w* (?:la mina|el pico))\b", t))
+        return _accion(agente, "construir" if construir else "ninguna", figura, lugar_reglas, "")
 
     lugar = figuras.Lugar(estacion=r.estacion, lado=r.lado, altura=r.altura)
     if lugar.vacio:
@@ -304,11 +328,11 @@ async def interpretar_tarea(agente: dict[str, Any], texto: str) -> dict[str, Any
         return _accion(agente, "unirse", "", lugar, r.respuesta, codigo or r.objetivo_equipo.strip())
     if r.accion == "pintar" or (r.accion == "ninguna" and lugar.color and actual and lugar.vacio):
         return _accion(agente, "pintar", "", lugar, r.respuesta)
-    if r.accion in ("mover", "quitar", "salir"):
+    if r.accion in ("mover", "quitar", "salir", "minar"):
         return _accion(agente, r.accion, "", lugar, r.respuesta)
     if r.accion == "construir":
         figura = figuras.figura_unity(r.estructura, r.texto)
-        if figura:
+        if figura or agente.get("oficio") == "minero":
             return _accion(agente, "construir", figura, lugar, r.respuesta)
     return _resultado(r.rol, r.respuesta)
 
